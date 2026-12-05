@@ -138,26 +138,23 @@ def _unchecked_acquisition(
 
 class AcquisitionBrokerTests(unittest.TestCase):
     @mock.patch("weir.broker.check_target_policy")
-    def test_legacy_cli_fallback_is_traced(self, policy_check):
-        oc = StubReader("oc", EngineUnavailable("oc missing"))
-        agent = StubReader("agent-browser-read")
+    def test_unavailable_static_reader_never_launches_retired_fallback(self, policy_check):
+        reader = StubReader("http-html", EngineUnavailable("transport_unqualified"))
+        retired = StubReader("agent-browser-read")
         traces = RecordingTraceSink()
-        broker = AcquisitionBroker(registry=StubRegistry(oc, agent), trace_sink=traces)
-
-        result = broker._legacy_read_for_cli(_request())
-
-        self.assertEqual(policy_check.call_count, 2)
-        self.assertEqual(result.capture.engine, "agent-browser-read")
-        self.assertEqual(result.attempts[0].failure_class, "engine_unavailable")
-        self.assertEqual(result.to_envelope()["fallbacks"][0]["class"], "engine_unavailable")
+        broker = AcquisitionBroker(registry=StubRegistry(reader, retired), trace_sink=traces)
+        with self.assertRaises(AcquisitionFailed) as caught:
+            broker._legacy_read_for_cli(_request())
+        self.assertEqual(caught.exception.failure_class, FailureClass.ENGINE_UNAVAILABLE)
+        self.assertEqual(reader.calls, 1)
+        self.assertEqual(retired.calls, 0)
         names = [span.name for span in traces.spans]
         self.assertIn("web.route", names)
-        self.assertIn("web.engine.fallback", names)
-        self.assertEqual(names.count("web.reader.fetch"), 2)
+        self.assertNotIn("web.engine.fallback", names)
 
     @mock.patch("weir.broker.check_target_policy")
     def test_engine_policy_block_is_not_laundered_through_fallback(self, policy_check):
-        first = StubReader("oc", EnginePolicyBlocked("redirect left allowlist"))
+        first = StubReader("http-html", EnginePolicyBlocked("redirect left allowlist"))
         second = StubReader("agent-browser-read")
         broker = AcquisitionBroker(registry=StubRegistry(first, second))
 
@@ -168,7 +165,7 @@ class AcquisitionBrokerTests(unittest.TestCase):
         self.assertEqual(second.calls, 0)
 
     def test_disallowed_reader_final_url_is_rejected_as_a_policy_failure(self):
-        first = StubReader("oc", final_url="http://127.0.0.1/private")
+        first = StubReader("http-html", final_url="http://127.0.0.1/private")
         second = StubReader("agent-browser-read")
         broker = AcquisitionBroker(registry=StubRegistry(first, second))
 
@@ -184,14 +181,14 @@ class AcquisitionBrokerTests(unittest.TestCase):
         self.assertEqual(second.calls, 0)
 
     def test_boundary_policy_runs_before_an_engine(self):
-        reader = StubReader("oc")
+        reader = StubReader("http-html")
         traces = RecordingTraceSink()
         broker = AcquisitionBroker(registry=StubRegistry(reader), trace_sink=traces)
         with mock.patch(
             "weir.broker.check_target_policy", side_effect=EnginePolicyBlocked("private target")
         ):
             with self.assertRaises(EnginePolicyBlocked):
-                broker._legacy_read_for_cli(_request(), "oc")
+                broker._legacy_read_for_cli(_request(), "http-html")
         self.assertEqual(reader.calls, 0)
         self.assertEqual([span.name for span in traces.spans], ["web.route", "web.policy.check"])
 
@@ -279,7 +276,7 @@ class AcquisitionBrokerTests(unittest.TestCase):
 
 class ContextBoundAcquisitionTests(unittest.TestCase):
     def test_public_methods_reject_bare_requests_before_engine_access(self):
-        reader = StubReader("oc")
+        reader = StubReader("http-html")
         search = StubSearch()
         with tempfile.TemporaryDirectory() as temp:
             broker = AcquisitionBroker(
@@ -456,7 +453,7 @@ class ContextBoundAcquisitionTests(unittest.TestCase):
 
     def test_search_and_enrich_are_context_bound_and_emit_metadata_only(self):
         search = StubSearch()
-        reader = StubReader("oc")
+        reader = StubReader("http-html")
         traces = RecordingTraceSink()
         with tempfile.TemporaryDirectory() as temp:
             broker = AcquisitionBroker(

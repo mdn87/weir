@@ -35,11 +35,12 @@ def _canonical_bytes(value: Any) -> bytes:
     ).encode("utf-8")
 
 
-def _write_immutable(path: Path, payload: bytes) -> None:
+def _write_immutable(path: Path, payload: bytes, *, private: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
     try:
-        with temporary.open("xb") as stream:
+        with os.fdopen(os.open(temporary, os.O_EXCL | os.O_CREAT | os.O_WRONLY | getattr(os, "O_BINARY", 0),
+                               0o600 if private else 0o666), "wb") as stream:
             stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
@@ -90,8 +91,13 @@ def _fsync_directory(path: Path) -> None:
 def _replace_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    temporary.write_bytes(_canonical_bytes(value) + b"\n")
+    with temporary.open("xb") as stream:
+        stream.write(_canonical_bytes(value) + b"\n")
+        stream.flush()
+        os.fsync(stream.fileno())
     temporary.replace(path)
+    if os.name != "nt":
+        _fsync_directory(path.parent)
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +202,20 @@ class CaptureStore:
             value["content"] = self.load_artifact(capture.raw_artifact_ref)
             capture = WebCapture.from_dict(value)
         return capture
+
+    def record_complete_observation(self, capture, observation):
+        _validate_capture_id(capture.capture_id)
+        binding = [capture.content_hash, observation.observation_hash]
+        _write_immutable(self.root / "observation-completeness" / (capture.capture_id + ".json"),
+                         _canonical_bytes(binding))
+
+    def has_complete_observation(self, capture, observation):
+        _validate_capture_id(capture.capture_id)
+        path = self.root / "observation-completeness" / (capture.capture_id + ".json")
+        try:
+            return json.loads(path.read_bytes()) == [capture.content_hash, observation.observation_hash]
+        except (FileNotFoundError, ValueError):
+            return False
 
     def load_artifact(self, artifact_ref: str) -> Any:
         return json.loads(self.load_artifact_bytes(artifact_ref))

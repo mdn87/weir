@@ -6,6 +6,9 @@
   "additionalProperties": false,
   "required": ["contract_version", "id", "domains", "preferred_engines", "auth_mode", "allowed_modes"],
   "properties": {
+    "extraction_mode": {"enum": ["article_markdown", "preserve_commerce_fields"]},
+    "public_redirect_paths": {"type":"array","maxItems":64,"uniqueItems":true,"items":{"type":"string","pattern":"^/[^?#]*$"}},
+    "render_origins": {"type":"array","maxItems":64,"uniqueItems":true,"items":{"type":"string","pattern":"^https?://[^/?#@]+$"}},
     "contract_version": {"const": "0.1"},
     "id": {"type": "string"},
     "domains": {

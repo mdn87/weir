@@ -156,7 +156,7 @@ def _backend(
     content_size: int = 8,
     evidence_id: str | None = None,
 ) -> tuple[InProcessWeirClient, StubReader, StubSearch]:
-    oc = StubReader("oc", content_size=content_size)
+    oc = StubReader("http-html", content_size=content_size)
     agent = StubReader("agent-browser-read", content_size=content_size)
     search = StubSearch()
     store = CaptureStore(root)
@@ -234,7 +234,7 @@ class ClientContractTests(unittest.TestCase):
             self.assertEqual(materialized.reference, stored)
             self.assertEqual(materialized.content, response.capture.content)
 
-        self.assertEqual(read.capture.engine, "oc")
+        self.assertEqual(read.capture.engine, "http-html")
         self.assertEqual(search.capture.engine, "ebay")
         self.assertEqual(enrich.evidence_reference.request_id, f"enrich-{suffix}")
 

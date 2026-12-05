@@ -105,8 +105,8 @@ class SearchTranscriptTests(unittest.TestCase):
     def test_failed_acquisitions_exit_nonzero_with_classified_json(self):
         expected = {
             "search-missing-credentials": FailureClass.ENGINE_UNAVAILABLE,
-            "search-access-denied": FailureClass.AUTH_REQUIRED,
-            "search-throttled": FailureClass.NETWORK_FAILURE,
+            "search-access-denied": FailureClass.ACCESS_DENIED,
+            "search-throttled": FailureClass.RATE_LIMITED,
             "search-timeout": FailureClass.NETWORK_FAILURE,
             "search-malformed-body": FailureClass.ENGINE_FAILURE,
             "search-unusable-listings": FailureClass.ENGINE_FAILURE,
@@ -130,48 +130,30 @@ class SearchTranscriptTests(unittest.TestCase):
 
 
 class EnrichTranscriptTests(unittest.TestCase):
-    def test_page_enrichment_is_a_page_capture_only(self):
+    def test_ebay_enrichment_refuses_public_page_readers(self):
         result = transcripts.run_scenario("enrich-page")
-        self.assertEqual(result["returncode"], 0)
-        envelope = json.loads(result["stdout"])
-        self.assertEqual(envelope["enrichment"], "page")
-        capture = envelope["capture"]
-        self.assertEqual(capture["engine"], "oc")
-        self.assertEqual(capture["auth_scope"], "none")
-        self.assertEqual(capture["content_hash"], _content_hash(capture["content"]))
-        self.assertIn("Tested, no artifacts", json.dumps(capture["content"]))
-        # Page text carries no normalized price or availability state.
-        self.assertNotIn("listing", capture["content"])
+        self.assertEqual(result["returncode"], 2)
+        self.assertEqual(result["stdout"], "")
+        self.assertEqual(json.loads(result["stderr"])["reason_code"], "connector_required")
 
     def test_runner_without_reader_clis_fails_instead_of_returning_nothing(self):
         result = transcripts.run_scenario("enrich-no-readers")
         self.assertEqual(result["returncode"], 2)
         self.assertEqual(result["stdout"], "")
         error = json.loads(result["stderr"])
-        self.assertEqual(error["class"], FailureClass.ENGINE_UNAVAILABLE.value)
-        self.assertEqual(
-            [attempt["engine"] for attempt in error["attempts"]], ["oc", "agent-browser-read"]
-        )
+        self.assertEqual(error["class"], FailureClass.POLICY_BLOCKED.value)
+        self.assertEqual(error["reason_code"], "connector_required")
+        self.assertNotIn("attempts", error)
 
-    def test_blank_agent_browser_read_is_cannot_read(self):
+    def test_unqualified_agent_browser_never_executes(self):
+        from weir.engines.base import EngineUnavailable
         reader = AgentBrowserReader()
-        request = WebRequest(
-            request_id="r1",
-            run_id="run1",
-            mode=RequestMode.READ,
-            data_class=DataClass.PUBLIC,
-            url="https://www.ebay.com/itm/316000000001",
-        )
-        module = "weir.engines.agent_browser_reader"
-        with mock.patch(f"{module}.shutil.which", return_value="/usr/bin/agent-browser"):
-            for stdout in ("", "  \n", '{"success": true, "data": {"content": "   "}}'):
-                with self.subTest(stdout=stdout):
-                    with mock.patch(f"{module}._run_detached_safe", return_value=(0, stdout, "")):
-                        with self.assertRaises(EngineCannotRead):
-                            reader.read(request)
-            page = '{"success": true, "data": {"content": "# RTX 3090"}}'
-            with mock.patch(f"{module}._run_detached_safe", return_value=(0, page, "")):
-                self.assertEqual(reader.read(request).content["data"]["content"], "# RTX 3090")
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("launched an unqualified reader")):
+            self.assertFalse(reader.probe().available)
+            with self.assertRaises(EngineUnavailable) as failure:
+                reader.read(WebRequest(request_id="r1", run_id="run1", mode=RequestMode.READ,
+                                       url="https://example.org/"))
+        self.assertEqual(failure.exception.reason_code, "browser_unqualified")
 
 
 class TransportFailureTests(unittest.TestCase):
@@ -182,7 +164,7 @@ class TransportFailureTests(unittest.TestCase):
             environ=transcripts.CREDENTIALS, sleeper=lambda _seconds: None
         )
         dropped = http.client.RemoteDisconnected("Remote end closed connection")
-        with mock.patch("urllib.request.urlopen", side_effect=dropped) as urlopen:
+        with mock.patch("urllib.request.OpenerDirector.open", side_effect=dropped) as urlopen:
             with self.assertRaises(EngineFailure) as raised:
                 engine._access_token("ebay-app")
         self.assertEqual(raised.exception.failure_class, FailureClass.NETWORK_FAILURE)

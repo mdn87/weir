@@ -214,7 +214,7 @@ def _scenario_environment(spec: dict[str, Any]) -> Iterator[None]:
         stack.enter_context(mock.patch("weir.broker.check_target_policy", lambda *_args: None))
         if "urlopen_error" in spec:
             stack.enter_context(
-                mock.patch("urllib.request.urlopen", side_effect=spec["urlopen_error"])
+                mock.patch("urllib.request.OpenerDirector.open", side_effect=spec["urlopen_error"])
             )
         yield
 

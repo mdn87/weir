@@ -1,0 +1,271 @@
+{
+  "date": "2026-12-05",
+  "plan": {
+    "roundtable": "weir-multifunctional-plan-20261204",
+    "native_rounds": 7,
+    "ended_by": "round-cap",
+    "original_plan_sha256": "d22318417456b7c7e0e839bd0bbccd391f6071f4fedc927ab23d90d730f491ee",
+    "final_roundtable_record_sha256": "d9c5d56d77c33fe4396d65cde82d47367f6116cefd4e08bbafd2857122e1944b",
+    "consolidated_plan_sha256": "a0e5a10ec30dadb1b3e60c86192c6d916df9e97273d4b306ace565f52fd1d4d2",
+    "accepted_cross_review": "20261205-061418-cross-review",
+    "subject_manifest_sha256": "b1740d690991c03b5754a698d210c7a21a8392203e4c571a9244c9d7e00ebe5e"
+  },
+  "delivery_commit": "2101abfdc01b02bd2ec12445028800e119ce1dd8",
+  "installed_wheel_sha256": "4f44358d21ee7300cb4760afb471079943b5bcc57c83bdc3994d212055bcd78d",
+  "host_verification": {
+    "windows": {
+      "suite_passed": 481,
+      "suite_skipped": 22,
+      "subtests_passed": 212,
+      "owned_http_checks": 66,
+      "retained_qualification_cases": 66,
+      "qualification_receipt_sha256": "2cd00b48ff5d37129654127e0878973d2dbcc31b5ac98c217b93b526967210aa",
+      "suite_log_sha256": "ede94d206293ff5f1a734c4b55289eab85055370f2a118697033b67de4574018",
+      "core_wheel_without_web": "transport_unavailable",
+      "unqualified_wheel_with_web": "transport_unqualified",
+      "owned_live_control": {
+        "task_id": "owned-windows",
+        "outcome": "captured",
+        "http_status": 200,
+        "engine": "http",
+        "content_matches_git_blob": true,
+        "reserved_hops": 1,
+        "upstream_response_observed": true
+      }
+    },
+    "linux": {
+      "suite_passed": 497,
+      "suite_skipped": 6,
+      "subtests_passed": 212,
+      "owned_http_checks": 66,
+      "retained_qualification_cases": 66,
+      "qualification_receipt_sha256": "392c95c7768b9235687e9271488c800041169fb0cf3c497fc7c51582d249cc18",
+      "suite_log_sha256": "27514312bb19831966406cc3ba09fed4ef73d6bf28c817e50c151096345576a2",
+      "core_wheel_without_web": "transport_unavailable",
+      "unqualified_wheel_with_web": "transport_unqualified",
+      "owned_live_control": {
+        "task_id": "owned-linux",
+        "outcome": "captured",
+        "http_status": 200,
+        "engine": "http",
+        "content_matches_git_blob": true,
+        "reserved_hops": 1,
+        "upstream_response_observed": true
+      }
+    }
+  },
+  "live_campaign_revision": "preceding_candidate",
+  "final_wheel_controlled_http_checks_per_host": 66,
+  "historical_campaign": [
+    {
+      "task_id": "docs-long",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http-html",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "json-api",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "rss-feed",
+      "outcome": "transfer_failed",
+      "http_status": null,
+      "reserved_hops": 1,
+      "upstream_response_observed": false
+    },
+    {
+      "task_id": "markdown-native",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "react-ssr-app",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http-html",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "nextjs-docs",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http-html",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "github-issue",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http-html",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "wiki-article",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http-html",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "hacker-news-table",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http-html",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "publicsurplus-browse",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http-html",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "publicsurplus-live-item",
+      "outcome": "captured",
+      "http_status": 200,
+      "engine": "http-html",
+      "reserved_hops": 1,
+      "upstream_response_observed": true
+    },
+    {
+      "task_id": "pypi-package",
+      "outcome": "historical_terminal_skipped",
+      "reserved_hops": 0,
+      "upstream_response_observed": false
+    },
+    {
+      "task_id": "ebay-search-lego",
+      "outcome": "historical_terminal_skipped",
+      "reserved_hops": 0,
+      "upstream_response_observed": false
+    },
+    {
+      "task_id": "ebay-live-item-public-page",
+      "outcome": "historical_terminal_skipped",
+      "reserved_hops": 0,
+      "upstream_response_observed": false
+    },
+    {
+      "task_id": "govdeals-public",
+      "outcome": "historical_terminal_skipped",
+      "reserved_hops": 0,
+      "upstream_response_observed": false
+    }
+  ],
+  "ebay": {
+    "E1_commit": "df4d322",
+    "E2_commit": "6ed5927",
+    "openapi_contract": {
+      "source": "https://developer.ebay.com/api-docs/master/buy/browse/openapi/3/buy_browse_v1_oas3.json",
+      "source_sha256": "6ce90cbf7facc62b34c25a7eb5e5a164bbe18c3ba99e100dcbc33b7c7cf94414",
+      "api_version": "v1.20.4",
+      "group_signal": {
+        "method": "getItemByLegacyId",
+        "status": 400,
+        "domain": "API_BROWSE",
+        "errorId": 11006,
+        "parameter": "itemGroupHref"
+      },
+      "selection_query": "legacy_variation_id",
+      "group_lookup": "/buy/browse/v1/item/get_items_by_item_group",
+      "group_query": "item_group_id",
+      "group_response": {
+        "members": "items",
+        "item_identity": "itemId",
+        "listing_identity": "legacyItemId",
+        "group_identity": "primaryItemGroup.itemGroupId",
+        "item_url": "itemWebUrl"
+      }
+    },
+    "contract_receipt_sha256": "19eae8feb8a0fb036df716d095033bc9af0ce7e307f092f003ee8b20151d393c",
+    "live_group": {
+      "operation": "unselected_group",
+      "http_status": 200,
+      "item_group_id": "267724102123",
+      "variations_returned": 50,
+      "truncated": true,
+      "has_listing": false,
+      "sample_item_ids": [
+        "v1|267724102123|567809087117",
+        "v1|267724102123|567809087118"
+      ]
+    },
+    "live_selected_and_single": [
+      {
+        "requested_item_id": "v1|267724102123|567809087117",
+        "returned_item_id": "v1|267724102123|567809087117",
+        "http_status": 200
+      },
+      {
+        "requested_item_id": "v1|267724102123|567809087118",
+        "returned_item_id": "v1|267724102123|567809087118",
+        "http_status": 200
+      },
+      {
+        "requested_item_id": "v1|117070690143|0",
+        "returned_item_id": "v1|117070690143|0",
+        "http_status": 200
+      }
+    ]
+  },
+  "agent_browser": {
+    "external_release": {
+      "tag": "v0.45.0",
+      "tag_commit": "f0a98351ec920bd826b22c98dacf8414f04b9832",
+      "release_url": "https://github.com/vercel-labs/agent-browser/releases/tag/v0.45.0",
+      "verified_at": "2026-12-05T04:54:35.6447293Z",
+      "artifacts": [
+        {
+          "name": "agent-browser-linux-x64",
+          "bytes": 23180784,
+          "sha256": "sha256:5eff2baaabb337ec728e4571ccfb228ad1fb6babce529fcaf7a6062fcdec6087",
+          "source": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-linux-x64"
+        },
+        {
+          "name": "agent-browser-win32-x64.exe",
+          "bytes": 22651904,
+          "sha256": "sha256:191a4a04bed6fbecc0260eb0fe73f1ab3779a9595bb74e414606b4f57a0ff120",
+          "source": "https://github.com/vercel-labs/agent-browser/releases/download/v0.45.0/agent-browser-win32-x64.exe"
+        }
+      ]
+    },
+    "fixture_receipt_sha256": "11d25a10bf342c2d3e48c1e2fac82b4d81bf5ad780d9831b2f2364d9c3084505",
+    "additional_requests_after_403": 3,
+    "helpers_alive_after_two_seconds": 3,
+    "qualification": "failed"
+  },
+  "web_search": {
+    "external_qualification": "absent",
+    "live_queries": 0,
+    "mcp_pull_request": "https://github.com/mdn87/lugos-mcp/pull/64",
+    "merged_adapter_fixture": {
+      "owned_empty_search": "ok",
+      "interleaved_query_swap": "acquisition_binding_mismatch"
+    }
+  },
+  "public_javascript": {
+    "qualification": "absent",
+    "permitted_public_launches": 0
+  },
+  "lightpanda": {
+    "qualified_fixture_pairs": 0,
+    "verdict": "defer"
+  }
+}

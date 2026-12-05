@@ -16,26 +16,16 @@ from weir.models import DataClass, RequestMode, WebRequest
 
 
 class HostedReviewRegressions(unittest.TestCase):
-    def test_missing_and_non_string_reader_content_fail(self):
-        request = WebRequest(
-            request_id="r",
-            run_id="test",
-            mode=RequestMode.READ,
-            data_class=DataClass.PUBLIC,
-            url="https://www.ebay.com/itm/110001",
-        )
-        module = "weir.engines.agent_browser_reader"
-        for data in ({}, {"content": None}, {"content": []}, {"content": 42}):
-            with (
-                self.subTest(data=data),
-                mock.patch(f"{module}.shutil.which", return_value="reader"),
-            ):
-                with mock.patch(
-                    f"{module}._run_detached_safe",
-                    return_value=(0, json.dumps({"success": True, "data": data}), ""),
-                ):
-                    with self.assertRaises(EngineCannotRead):
-                        AgentBrowserReader().read(request)
+    def test_explicit_retired_reader_cannot_emit_success(self):
+        from weir.engines.base import EngineUnavailable
+        from weir.engines.oc_reader import OcReader
+        request = WebRequest(request_id="r", run_id="test", mode=RequestMode.READ,
+                             data_class=DataClass.PUBLIC, url="https://example.org/")
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("unexpected process")):
+            for engine in (AgentBrowserReader(), OcReader()):
+                self.assertFalse(engine.probe().available)
+                with self.assertRaises(EngineUnavailable):
+                    engine.read(request)
 
     def test_falsey_non_list_summaries_are_not_zero_deals(self):
         for summaries in ({}, "", None, 0, False):
@@ -99,7 +89,7 @@ class HostedReviewRegressions(unittest.TestCase):
                     )
 
                 engine = EbayConnector(environ=ENV, sleeper=lambda _: None)
-                with mock.patch("urllib.request.urlopen", side_effect=fail_request) as send:
+                with mock.patch("urllib.request.OpenerDirector.open", side_effect=fail_request) as send:
                     with self.assertRaises(EngineFailure) as raised:
                         engine._access_token("ebay-app")
                     self.assertEqual(raised.exception.failure_class, FailureClass.NETWORK_FAILURE)

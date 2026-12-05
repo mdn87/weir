@@ -1310,6 +1310,200 @@
           "message": "The operator ran the live report in their signed-in workspace and confirmed zero tasks in Review. Its saved entry and source link showed the same observation time."
         }
       ]
+    },
+    {
+      "schemaVersion": 1,
+      "chipId": "weir:multifunctional-m1-http-html-rsc",
+      "projectId": "weir",
+      "title": "Read public HTTP and HTML under one policy",
+      "summary": "Fetch pinned public content, classify failures and bind cache reuse to the observed route.",
+      "stage": "done",
+      "sequence": 160,
+      "prereqs": [],
+      "linkedRunIds": [],
+      "confidence": "authoritative",
+      "aheadOfPrereqs": null,
+      "timestamps": {
+        "createdAt": "2026-12-05T06:16:29.624Z",
+        "updatedAt": "2026-12-05T07:16:06.921Z"
+      },
+      "evidence": [
+        {
+          "entryId": "ev:webplan120501",
+          "at": "2026-12-05T06:16:29.624Z",
+          "kind": "created",
+          "message": "The project plan review settled the scope and acceptance checks."
+        },
+        {
+          "entryId": "ev:webdone120501",
+          "at": "2026-12-05T07:16:06.921Z",
+          "kind": "stage-change",
+          "message": "Both hosts passed 66 HTTP qualification checks. The campaign captured 10 of 11 eligible targets and skipped four with prior denials or challenges."
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "chipId": "weir:multifunctional-m2-searxng-discover",
+      "projectId": "weir",
+      "title": "Add the granted web search source",
+      "summary": "Bind public search evidence to its query and qualify the external search provider.",
+      "stage": "done",
+      "sequence": 170,
+      "prereqs": [
+        "weir:multifunctional-m1-http-html-rsc"
+      ],
+      "linkedRunIds": [],
+      "confidence": "authoritative",
+      "aheadOfPrereqs": null,
+      "timestamps": {
+        "createdAt": "2026-12-05T06:16:29.624Z",
+        "updatedAt": "2026-12-05T07:16:06.921Z"
+      },
+      "evidence": [
+        {
+          "entryId": "ev:webplan120502",
+          "at": "2026-12-05T06:16:29.624Z",
+          "kind": "created",
+          "message": "The project plan review settled the scope and acceptance checks."
+        },
+        {
+          "entryId": "ev:webdone120502",
+          "at": "2026-12-05T07:16:06.921Z",
+          "kind": "stage-change",
+          "message": "Tested search grants, loopback identity and query binding. External search stays disabled until a provider demonstrates containment and accounts for all responses."
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "chipId": "weir:multifunctional-m3-agent-browser-upgrade",
+      "projectId": "weir",
+      "title": "Evaluate and isolate the external reader",
+      "summary": "Verify the pinned release and enforce the recorded decision about its eligibility.",
+      "stage": "done",
+      "sequence": 180,
+      "prereqs": [
+        "weir:multifunctional-m1-http-html-rsc"
+      ],
+      "linkedRunIds": [],
+      "confidence": "authoritative",
+      "aheadOfPrereqs": null,
+      "timestamps": {
+        "createdAt": "2026-12-05T06:16:29.624Z",
+        "updatedAt": "2026-12-05T07:16:06.921Z"
+      },
+      "evidence": [
+        {
+          "entryId": "ev:webplan120503",
+          "at": "2026-12-05T06:16:29.624Z",
+          "kind": "created",
+          "message": "The project plan review settled the scope and acceptance checks."
+        },
+        {
+          "entryId": "ev:webdone120503",
+          "at": "2026-12-05T07:16:06.921Z",
+          "kind": "stage-change",
+          "message": "Retired oc and disabled both agent-browser routes. Release 0.45.0 made three more requests after a denial and left three helpers alive."
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "chipId": "weir:multifunctional-m4-browser-locators-extract",
+      "projectId": "weir",
+      "title": "Add observation locators and structured extraction",
+      "summary": "Resolve allowed frame and shadow scopes and extract fields from verified evidence.",
+      "stage": "done",
+      "sequence": 190,
+      "prereqs": [
+        "weir:multifunctional-m1-http-html-rsc"
+      ],
+      "linkedRunIds": [],
+      "confidence": "authoritative",
+      "aheadOfPrereqs": null,
+      "timestamps": {
+        "createdAt": "2026-12-05T06:16:29.624Z",
+        "updatedAt": "2026-12-05T07:16:06.921Z"
+      },
+      "evidence": [
+        {
+          "entryId": "ev:webplan120504",
+          "at": "2026-12-05T06:16:29.624Z",
+          "kind": "created",
+          "message": "The project plan review settled the scope and acceptance checks."
+        },
+        {
+          "entryId": "ev:webdone120504",
+          "at": "2026-12-05T07:16:06.921Z",
+          "kind": "stage-change",
+          "message": "Verified frame and shadow-root observations in Chromium and tested structured extraction. Public JavaScript still requires independent egress enforcement."
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "chipId": "weir:multifunctional-m5-lightpanda-eval",
+      "projectId": "weir",
+      "title": "Evaluate the external Linux browser",
+      "summary": "Compare owned browser fixtures when containment qualifies and record the measured decision.",
+      "stage": "done",
+      "sequence": 200,
+      "prereqs": [
+        "weir:multifunctional-m4-browser-locators-extract"
+      ],
+      "linkedRunIds": [],
+      "confidence": "authoritative",
+      "aheadOfPrereqs": null,
+      "timestamps": {
+        "createdAt": "2026-12-05T06:16:29.624Z",
+        "updatedAt": "2026-12-05T07:16:06.921Z"
+      },
+      "evidence": [
+        {
+          "entryId": "ev:webplan120505",
+          "at": "2026-12-05T06:16:29.624Z",
+          "kind": "created",
+          "message": "The project plan review settled the scope and acceptance checks."
+        },
+        {
+          "entryId": "ev:webdone120505",
+          "at": "2026-12-05T07:16:06.921Z",
+          "kind": "stage-change",
+          "message": "Deferred Lightpanda on Linux. Recorded ten comparison cases and the adoption threshold. No fixture pair met the entry conditions."
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "chipId": "weir:fix-ebay-item-group-read",
+      "projectId": "weir",
+      "title": "Repair first-party eBay group reads",
+      "summary": "Preserve the identity of requested variations and distinguish a whole group from a listing.",
+      "stage": "done",
+      "sequence": 210,
+      "prereqs": [],
+      "linkedRunIds": [],
+      "confidence": "authoritative",
+      "aheadOfPrereqs": null,
+      "timestamps": {
+        "createdAt": "2026-12-05T06:16:29.624Z",
+        "updatedAt": "2026-12-05T07:16:06.921Z"
+      },
+      "evidence": [
+        {
+          "entryId": "ev:webplan120506",
+          "at": "2026-12-05T06:16:29.624Z",
+          "kind": "created",
+          "message": "The project plan review settled the scope and acceptance checks."
+        },
+        {
+          "entryId": "ev:webdone120506",
+          "at": "2026-12-05T07:16:06.921Z",
+          "kind": "stage-change",
+          "message": "Four live eBay Browse reads passed. The group returned 50 variants and an overflow marker, both selected IDs matched, and the single-SKU read succeeded."
+        }
+      ]
     }
   ]
 }

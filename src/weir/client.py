@@ -86,6 +86,11 @@ class AcquisitionResponse:
         if self.contract_version != SERVICE_CONTRACT_VERSION:
             raise ValueError("unsupported acquisition-response contract version")
         self.acquisition.validate()
+        if self.acquisition.request.source == "web" and (
+                not isinstance(self.capture.content, dict) or
+                self.capture.content.get("envelope_hash") != self.acquisition.envelope_hash or
+                self.capture.requested_url != "urn:weir:search:web" or self.capture.final_url != self.capture.requested_url):
+            raise ValueError("web search capture belongs to a different envelope")
         WebCapture.from_dict(self.capture.to_dict())
         self.evidence_reference.validate()
         reference = self.evidence_reference
@@ -157,6 +162,15 @@ class MaterializedEvidence:
     def content(self) -> Any:
         return self.reference.verify_materialized_artifact(self.payload)
 
+    def verify_web_search(self, acquisition: AcquisitionEnvelope) -> Any:
+        acquisition.validate()
+        data = self.content
+        if (acquisition.request.source != "web" or self.reference.work_context_hash != acquisition.work_context.context_hash
+                or self.reference.request_id != acquisition.request.request_id or not isinstance(data, dict)
+                or data.get("envelope_hash") != acquisition.envelope_hash):
+            raise ValueError("materialized web search belongs to a different acquisition")
+        return data
+
 
 class WeirClient(Protocol):
     def read(self, acquisition: AcquisitionEnvelope) -> AcquisitionResponse: ...
@@ -188,6 +202,7 @@ class InProcessWeirClient:
         *,
         command_store: SQLiteSessionStore | None = None,
         proposal_store: ActionProposalStore | None = None,
+        observation_extraction_granted: bool = False,
     ) -> None:
         if broker.store is not store:
             raise ValueError("in-process client and broker must share one CaptureStore")
@@ -195,9 +210,15 @@ class InProcessWeirClient:
         self.store = store
         self.command_store = command_store
         self.proposal_store = proposal_store
+        self.observation_extraction_granted = observation_extraction_granted
 
     def read(self, acquisition: AcquisitionEnvelope) -> AcquisitionResponse:
         return AcquisitionResponse.from_result(self.broker.read(acquisition))
+
+    def extraction_for(self, context):
+        from weir.structured_extract import StructuredExtractor
+        return StructuredExtractor(self.store, context, sessions=self.command_store,
+                                   observation_granted=self.observation_extraction_granted)
 
     def search(self, acquisition: AcquisitionEnvelope) -> AcquisitionResponse:
         return AcquisitionResponse.from_result(self.broker.search(acquisition))
@@ -238,7 +259,9 @@ class InProcessWeirClient:
 
 
 class WeirClientError(RuntimeError):
-    def __init__(self, status: int, reason_code: str, message: str) -> None:
+    def __init__(self, status: int, reason_code: str, message: str, *, upstream_status=None, failure_class=None) -> None:
+        self.upstream_status = upstream_status
+        self.failure_class = failure_class
         super().__init__(message)
         self.status = status
         self.reason_code = reason_code
@@ -317,7 +340,10 @@ class HttpWeirClient:
         )
         value = self._json_payload(payload, headers)
         try:
-            return AcquisitionResponse.from_dict(value)
+            response = AcquisitionResponse.from_dict(value)
+            if response.acquisition.envelope_hash != acquisition.envelope_hash:
+                raise ValueError("response belongs to another acquisition")
+            return response
         except (TypeError, ValueError) as exc:
             raise WeirClientError(
                 502,
@@ -503,7 +529,9 @@ class HttpWeirClient:
             except (KeyError, TypeError, ValueError, json.JSONDecodeError):
                 reason_code = "invalid_error_response"
                 message = "WEIR returned an invalid error response"
-            raise WeirClientError(exc.code, reason_code, message) from None
+            fields = error if reason_code != "invalid_error_response" and isinstance(error, dict) else {}
+            raise WeirClientError(exc.code, reason_code, message, upstream_status=fields.get("upstream_status"),
+                                  failure_class=fields.get("failure_class")) from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise WeirClientError(
                 0, "service_unavailable", "WEIR service is unavailable"

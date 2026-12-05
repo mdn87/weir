@@ -22,7 +22,6 @@ from weir.browser.protocol import (
     WorkerDescriptor,
     WorkerObservation,
 )
-from weir.engines.agent_browser_reader import _run_detached_safe
 from weir.engines.base import (
     EngineFailure,
     EnginePolicyBlocked,
@@ -55,7 +54,7 @@ class AgentBrowserObserverWorker(BrowserWorker):
         *,
         binary: str = "agent-browser",
         worker_id: str = "agent-browser-observer-1",
-        runner: Runner = _run_detached_safe,
+        runner: Runner | None = None,
         timeout_seconds: int = 60,
         max_output_chars: int = 200_000,
     ) -> None:
@@ -86,6 +85,8 @@ class AgentBrowserObserverWorker(BrowserWorker):
         return self._descriptor
 
     def probe(self) -> EngineProbe:
+        if self.runner is None:
+            return EngineProbe(self.descriptor.engine, False, version="0.45.0", detail="browser_unqualified")
         path = shutil.which(self.binary)
         if path is None:
             return EngineProbe(
@@ -106,6 +107,8 @@ class AgentBrowserObserverWorker(BrowserWorker):
         )
 
     def open_session(self, spec: SessionSpec, command: WorkerCommand) -> str:
+        if self.runner is None:
+            raise EngineUnavailable("browser_unqualified", reason_code="browser_unqualified")
         with self._guard.serialize_worker_session(spec.session_id):
             return self._open_session_serialized(spec, command)
 
@@ -364,9 +367,9 @@ class AgentBrowserObserverWorker(BrowserWorker):
         allow_empty: bool = False,
         worker_command: WorkerCommand | None = None,
     ) -> dict[str, Any]:
+        if self.runner is None:
+            raise EngineUnavailable("browser_unqualified", reason_code="browser_unqualified")
         binary = shutil.which(self.binary)
-        if binary is None and self.runner is _run_detached_safe:
-            raise EngineUnavailable(f"{self.binary} not found on PATH")
         executable = binary or self.binary
         domains = []
         for domain in spec.allowed_domains:

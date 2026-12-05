@@ -1,0 +1,9 @@
+contract_version: "0.1"
+id: public-surplus
+domains: [publicsurplus.com]
+preferred_engines: [http-html]
+auth_mode: none
+allowed_modes: [read]
+extraction_mode: preserve_commerce_fields
+retention:
+  public_content: content_hash_and_capture

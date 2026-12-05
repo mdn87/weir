@@ -50,18 +50,17 @@ class ClassifyTests(unittest.TestCase):
     def test_html_page_routes_to_compact_reader(self):
         decision = classify(_request("https://en.wikipedia.org/wiki/Weir"))
         self.assertEqual(decision.route_class, "compact_reader")
-        self.assertEqual(decision.engine_candidates, ["oc", "agent-browser-read"])
+        self.assertEqual(decision.engine_candidates, ["http-html"])
 
-    def test_preferred_engine_is_advisory_front_of_line(self):
+    def test_retired_preference_cannot_add_a_reader(self):
         decision = classify(
             _request("https://en.wikipedia.org/wiki/Weir", preferred_engine="agent-browser-read")
         )
-        self.assertEqual(decision.engine_candidates[0], "agent-browser-read")
-        self.assertIn("oc", decision.engine_candidates)
+        self.assertEqual(decision.engine_candidates, ["http-html"])
 
     def test_preferred_engine_outside_route_is_ignored(self):
         decision = classify(_request("https://en.wikipedia.org/wiki/Weir", preferred_engine="fake"))
-        self.assertEqual(decision.engine_candidates[0], "oc")
+        self.assertEqual(decision.engine_candidates[0], "http-html")
 
     def test_every_decision_has_reasons(self):
         for url in ["https://api.github.com/x", "https://example.com/page"]:
@@ -72,14 +71,13 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(decision.route_class, "unsupported")
         self.assertEqual(decision.engine_candidates, [])
 
-    def test_ebay_caller_preference_remains_advisory(self):
+    def test_item_policy_cannot_be_replaced_by_a_reader_preference(self):
         request = _request(
             "https://www.ebay.com/itm/110001",
             preferred_engine="agent-browser-read",
         )
         decision = classify(request)
-        self.assertEqual(decision.engine_candidates[0], "agent-browser-read")
-        self.assertIn("ebay", decision.engine_candidates)
+        self.assertEqual(decision.engine_candidates, ["ebay"])
 
 
 if __name__ == "__main__":

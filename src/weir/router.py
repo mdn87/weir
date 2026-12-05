@@ -6,6 +6,8 @@ from typing import Any
 
 from weir.engines import AgentBrowserReader, EbayConnector, FakeReader, HttpConnector, OcReader
 from weir.engines.base import Engine
+from weir.engines.http_connector import HtmlConnector
+from weir.browser.public_render import PublicPlaywrightReader
 from weir.engines.ebay_connector import is_ebay_item_url
 from weir.models import RequestMode, WebRequest
 
@@ -21,6 +23,8 @@ class EngineRegistry:
         if engines is None:
             engines = [
                 HttpConnector(),
+                HtmlConnector(),
+                PublicPlaywrightReader(),
                 EbayConnector(),
                 OcReader(),
                 AgentBrowserReader(),
@@ -96,6 +100,8 @@ def classify(request: WebRequest) -> RouteDecision:
     """
     request.validate()
     if request.mode is RequestMode.SEARCH:
+        if request.source == "web":
+            return RouteDecision("connector", ["web-search"], ["web search requires a bound envelope and a trusted source grant"])
         if request.source in MARKETPLACE_SOURCES:
             return RouteDecision(
                 route_class="connector",
@@ -126,30 +132,21 @@ def classify(request: WebRequest) -> RouteDecision:
         )
 
     if is_ebay_item_url(request.url):
-        candidates = ["ebay", "oc", "agent-browser-read"]
-        reasons = [
-            "eBay item URL has a first-party Browse API connector; compact readers remain fallbacks"
-        ]
-        if request.preferred_engine in candidates and request.preferred_engine != candidates[0]:
-            candidates = [request.preferred_engine] + [
-                item for item in candidates if item != request.preferred_engine
-            ]
-            reasons.append(f"caller preference {request.preferred_engine!r} honored (advisory)")
         return RouteDecision(
             route_class="connector",
-            engine_candidates=candidates,
-            reasons=reasons,
+            engine_candidates=["ebay"],
+            reasons=["eBay item URLs are read exclusively through the first-party Browse API"],
         )
 
     api_reasons = _looks_api_shaped(request.url)
     if api_reasons:
         route_class = "connector"
-        candidates = ["http", "oc", "agent-browser-read"]
+        candidates = ["http"]
         reasons = api_reasons + ["connector/API outranks renderers on the capability ladder"]
     else:
         route_class = "compact_reader"
-        candidates = ["oc", "agent-browser-read"]
-        reasons = ["no API/feed shape detected; compact reader first, rendered reader fallback"]
+        candidates = ["http-html"]
+        reasons = ["public pages use the static HTML reader"]
 
     preferred = request.preferred_engine
     if preferred and preferred in candidates and candidates[0] != preferred:
