@@ -43,7 +43,8 @@ TERMINAL_STATUS = {
     429: (FailureClass.RATE_LIMITED, "rate_limited"),
 }
 RETRY_BASE_SECONDS = 0.25
-ITEM_PATH_PATTERN = re.compile(r"/itm/(?:[^/]+/)?(\d+)(?:/|$)")
+ITEM_PATH_PATTERN = re.compile(r"/itm/(?:[^/]+/)?([0-9]{1,20})/?")
+VARIATION_ID = re.compile(r"[1-9][0-9]{0,19}")
 MONEY_PATTERN = re.compile(r"(?:0|[1-9][0-9]*)(?:\.[0-9]+)?")
 CURRENCY_PATTERN = re.compile(r"[A-Z]{3}")
 # Browse marketplaces: https://developer.ebay.com/api-docs/buy/ref-marketplace-supported.html
@@ -170,7 +171,7 @@ def ebay_legacy_item_id(raw_url: str) -> str | None:
         or not any(host == domain or host.endswith("." + domain) for domain in MARKETPLACE_DOMAINS.values())
     ):
         return None
-    match = ITEM_PATH_PATTERN.search(parts.path)
+    match = ITEM_PATH_PATTERN.fullmatch(parts.path)
     return match.group(1) if match else None
 
 
@@ -192,6 +193,43 @@ class _ItemGroupSignal(EngineCannotRead):
     def __init__(self) -> None:
         super().__init__("eBay returned an item group", reason_code="unsupported_item_group",
                          upstream_status=400)
+
+
+def _selected_variation(url: str) -> str | None:
+    try:
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query, keep_blank_values=True,
+                                     max_num_fields=64)
+    except ValueError as exc:
+        raise EngineCannotRead("Invalid variation query", reason_code="variation_mismatch") from exc
+    if "var" not in query:
+        return None
+    values = query["var"]
+    if len(values) != 1 or not VARIATION_ID.fullmatch(values[0]):
+        raise EngineCannotRead("Invalid variation selection", reason_code="variation_mismatch")
+    return values[0]
+
+
+def _group_listing(item: Any, group_id: str, selection: str | None, observed_at: str) -> dict:
+    if not isinstance(item, dict):
+        raise EngineCannotRead("Unrecognized group member", reason_code="variation_mismatch")
+    parts = str(item.get("itemId", "")).split("|")
+    primary = item.get("primaryItemGroup")
+    url = item.get("itemWebUrl")
+    if (len(parts) != 3 or parts[:2] != ["v1", group_id] or not VARIATION_ID.fullmatch(parts[2])
+            or (selection is not None and parts[2] != selection)
+            or item.get("legacyItemId", group_id) != group_id
+            or (primary is not None and (not isinstance(primary, dict)
+                                         or primary.get("itemGroupId") != group_id))
+            or not isinstance(url, str) or ebay_legacy_item_id(url) != group_id
+            or _selected_variation(url) not in {None, parts[2]}):
+        raise EngineCannotRead("Browse returned a different variation", reason_code="variation_mismatch")
+    try:
+        listing = normalize_summary(item, observed_at)
+    except ValueError as exc:
+        raise EngineCannotRead("Malformed group member", reason_code="unsupported_item_group") from exc
+    listing["canonical_url"] += "?var=" + parts[2]
+    listing["content_hash"] = listing_hash(listing)
+    return listing
 
 
 def normalize_summary(item: dict[str, Any], observed_at: str) -> dict[str, Any]:
@@ -541,25 +579,57 @@ class EbayConnector(ReaderEngine, SearchEngine):
         if not legacy_id:
             raise EngineCannotRead(f"not an ebay item URL: {request.url}")
 
+        variation = _selected_variation(request.url)
+        params = {"legacy_item_id": legacy_id}
+        if variation:
+            params["legacy_variation_id"] = variation
         token, host = self._access_token(request.profile_id)
-        detail = self._api_get(
-            f"{host}/buy/browse/v1/item/get_item_by_legacy_id?legacy_item_id={legacy_id}",
-            token,
-            host,
-            item_marketplace(request.url),
-        )
+        marketplace = item_marketplace(request.url)
         observed_at = datetime.now(timezone.utc).isoformat()
         try:
-            listing = normalize_summary(detail, observed_at)
-        except ValueError as exc:
-            raise EngineCannotRead(f"ebay item detail was malformed: {exc}") from exc
+            detail = self._api_get(host + "/buy/browse/v1/item/get_item_by_legacy_id?"
+                                   + urllib.parse.urlencode(params), token, host, marketplace)
+        except _ItemGroupSignal:
+            if variation:
+                raise EngineCannotRead("Requested variation was not identified",
+                                       reason_code="variation_mismatch") from None
+            group = self._api_get(host + "/buy/browse/v1/item/get_items_by_item_group?"
+                                  + urllib.parse.urlencode({"item_group_id": legacy_id}),
+                                  token, host, marketplace)
+            members = group.get("items")
+            if not isinstance(members, list) or not members:
+                raise EngineCannotRead("No supported group members", reason_code="unsupported_item_group")
+            variations = []
+            seen = set()
+            for member in members:
+                listing = _group_listing(member, legacy_id, None, observed_at)
+                if listing["source_item_id"] in seen:
+                    raise EngineCannotRead("Duplicate group member", reason_code="variation_mismatch")
+                seen.add(listing["source_item_id"])
+                if len(variations) < 50:
+                    variations.append(listing)
+            content = {"item_group": {"source": "ebay", "item_group_id": legacy_id,
+                                      "variations": variations, "truncated": len(members) > 50}}
+            title = None
+            final_url = _canonical_url(request.url)
+        else:
+            if variation:
+                listing = _group_listing(detail, legacy_id, variation, observed_at)
+            else:
+                try:
+                    listing = normalize_summary(detail, observed_at)
+                except ValueError as exc:
+                    raise EngineCannotRead("Malformed eBay item detail", reason_code="api_error") from exc
+            content = {"listing": listing}
+            title = detail.get("title")
+            final_url = listing["canonical_url"]
         return ReaderResult(
             engine=self.id,
             requested_url=request.url,
-            final_url=_canonical_url(detail.get("itemWebUrl") or request.url),
-            title=detail.get("title"),
+            final_url=final_url,
+            title=title,
             http_status=200,
             engine_version="browse-v1",
             auth_scope=f"app:{request.profile_id}",
-            content={"listing": listing},
+            content=content,
         )

@@ -73,3 +73,52 @@ class EbayPolicyTests(unittest.TestCase):
             EbayConnector(transport=send, environ=ENV).read(item_request("https://www.ebay.com/itm/110001"))
         self.assertEqual(caught.exception.reason_code, "api_error")
         self.assertEqual(len(urls), 2)
+
+
+class EbayGroupTests(unittest.TestCase):
+    group_id = "110001"
+
+    def variant(self, variation, group="110001"):
+        return {"itemId": f"v1|{group}|{variation}", "legacyItemId": group,
+                "primaryItemGroup": {"itemGroupId": group},
+                "itemWebUrl": f"https://www.ebay.com/itm/{group}?var={variation}",
+                "title": "Fixture variant", "price": {"value": "12.00", "currency": "USD"}}
+
+    def connector(self, grouped, selected=None):
+        def send(req):
+            url = parse.urlsplit(req.full_url)
+            self.assertEqual(url.hostname, "api.ebay.com")
+            values = parse.parse_qs(url.query)
+            if url.path.endswith("/oauth2/token"):
+                return 200, TOKEN
+            if url.path.endswith("/get_item_by_legacy_id"):
+                if "legacy_variation_id" in values:
+                    return 200, json.dumps(selected or self.variant(values["legacy_variation_id"][0])).encode()
+                return 400, b'{"errors":[{"domain":"API_BROWSE","errorId":11006}]}'
+            self.assertEqual(url.path, "/buy/browse/v1/item/get_items_by_item_group")
+            self.assertEqual(values, {"item_group_id": [self.group_id]})
+            return 200, json.dumps({"items": grouped}).encode()
+        return EbayConnector(transport=send, environ=ENV)
+
+    def test_selected_variants_retain_their_own_identity(self):
+        for variation in ("201", "202"):
+            out = self.connector([]).read(item_request(f"https://www.ebay.com/itm/110001?var={variation}"))
+            self.assertEqual(out.content["listing"]["source_item_id"], f"v1|110001|{variation}")
+
+    def test_group_does_not_choose_a_listing_or_price(self):
+        variants = [self.variant(str(i)) for i in range(200, 251)]
+        output = self.connector(variants).read(item_request("https://www.ebay.com/itm/110001"))
+        self.assertEqual(set(output.content), {"item_group"})
+        group = output.content["item_group"]
+        self.assertEqual(len(group["variations"]), 50)
+        self.assertTrue(group["truncated"])
+        self.assertNotIn("price", group)
+
+    def test_member_and_selected_identity_mismatches_fail(self):
+        for uri, members, selected in [
+            ("?var=201", [], self.variant("202")),
+            ("", [self.variant("201", "110009")], None),
+        ]:
+            with self.assertRaises(WeirEngineError) as caught:
+                self.connector(members, selected).read(item_request("https://www.ebay.com/itm/110001" + uri))
+            self.assertEqual(caught.exception.reason_code, "variation_mismatch")
