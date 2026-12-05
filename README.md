@@ -105,16 +105,13 @@ A failed compact reader is a routing event, not permission to improvise.
 
 ## Engine candidates
 
-Initial evaluation targets:
+First-party connectors handle supported services. The eBay Browse connector owns marketplace searches and regional item reads, including selected variations and unselected groups.
 
-- `oc` from `only-cli/oc` as a compact public reader
-- `agent-browser read` as a non-Chrome or rendered-session reader
-- `agent-browser` as a managed Chromium interaction substrate
-- direct Playwright/CDP as a lower-level browser engine
-- direct service APIs/connectors when available
-- Aire reads a selected dashboard region when structured browser state cannot answer the question. [Visual reading guide](docs/visual-reading.md)
+The optional `web` extra supplies `http` for API, feed and text responses and `http-html` for static articles and commerce fields. Both clients identify Weir, pin the connection to a validated public address and stop on denials. The caller can inspect availability with `weir engines`.
 
-No engine is canonical yet. The first benchmark exists specifically to decide which engines earn which routes.
+Install the wheel with its `web` and `test` extras on an intended host. From the matching source checkout run `python scripts/qualify_http.py --output <receipt.json>`. Set `WEIR_HTTP_QUALIFICATION` to that host's receipt for the process that should use the reader. A changed CA, native library or policy requires repeating the owned checks. The acceptance run used isolated environments.
+
+Web search uses `weir search --source web --work-context <context.json> "query"` with a configured `WEIR_STATE_DIR`, the separate source grant and a qualified loopback service. Public JavaScript observation and external browser readers are disabled. The release evidence identifies the missing qualifications. [Web acquisition decisions](docs/multifunctional-web-plane-plan.md)
 
 ## Core contracts
 
@@ -168,12 +165,7 @@ and `enrich` methods require an `AcquisitionEnvelope` and return a newly persist
 context-bound `EvidenceReference` with the reusable capture. The standalone CLI keeps
 a private legacy seam until the authenticated WEIR service replaces in-process sibling
 calls. The eBay marketplace slice is a live consumer through Lode, including structured
-search, pagination, listing hashes, and page enrichment.
-
-WEIR still does not declare one reader the universal winner. Existing benchmark
-evidence promotes direct HTTP for API-shaped resources and keeps `oc` then
-`agent-browser read` as the general compact-reader chain. More repeated fidelity
-evidence remains useful, but it no longer blocks callers from using the broker.
+search, pagination, listing hashes, and first-party item and variation reads.
 
 The browser kernel adds explicit work-context identity, a host-global reservation for
 each trusted credential binding (plus the worker-local profile constraint),
@@ -185,9 +177,7 @@ instead of freeing it for reuse. Structured observations and requested screensho
 captured as one document-generation-checked worker result, not as two independently
 timed reads. A direct Playwright worker passed an authenticated local smoke test in a fresh,
 nonpersistent, sandboxed, direct-network, DNS-pinned browser process with bounded and
-redacted resource telemetry. The contained `agent-browser` worker is an
-ephemeral protocol comparison only: its allowlist conflicts with profile/state restore,
-so the authenticated broker does not admit it.
+redacted resource telemetry. The evaluated `agent-browser` 0.45.0 reader and observer are unavailable because the owned Linux evaluation observed additional requests after denial and surviving helpers.
 
 The broker can now host either adapter behind `ProcessBrowserWorker`, which establishes
 an OS process tree before constructing the worker, kills that tree when a command

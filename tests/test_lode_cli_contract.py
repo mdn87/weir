@@ -145,25 +145,15 @@ class EnrichTranscriptTests(unittest.TestCase):
         self.assertEqual(error["reason_code"], "connector_required")
         self.assertNotIn("attempts", error)
 
-    def test_blank_agent_browser_read_is_cannot_read(self):
+    def test_unqualified_agent_browser_never_executes(self):
+        from weir.engines.base import EngineUnavailable
         reader = AgentBrowserReader()
-        request = WebRequest(
-            request_id="r1",
-            run_id="run1",
-            mode=RequestMode.READ,
-            data_class=DataClass.PUBLIC,
-            url="https://www.ebay.com/itm/316000000001",
-        )
-        module = "weir.engines.agent_browser_reader"
-        with mock.patch(f"{module}.shutil.which", return_value="/usr/bin/agent-browser"):
-            for stdout in ("", "  \n", '{"success": true, "data": {"content": "   "}}'):
-                with self.subTest(stdout=stdout):
-                    with mock.patch(f"{module}._run_detached_safe", return_value=(0, stdout, "")):
-                        with self.assertRaises(EngineCannotRead):
-                            reader.read(request)
-            page = '{"success": true, "data": {"content": "# RTX 3090"}}'
-            with mock.patch(f"{module}._run_detached_safe", return_value=(0, page, "")):
-                self.assertEqual(reader.read(request).content["data"]["content"], "# RTX 3090")
+        with mock.patch("subprocess.Popen", side_effect=AssertionError("launched an unqualified reader")):
+            self.assertFalse(reader.probe().available)
+            with self.assertRaises(EngineUnavailable) as failure:
+                reader.read(WebRequest(request_id="r1", run_id="run1", mode=RequestMode.READ,
+                                       url="https://example.org/"))
+        self.assertEqual(failure.exception.reason_code, "browser_unqualified")
 
 
 class TransportFailureTests(unittest.TestCase):

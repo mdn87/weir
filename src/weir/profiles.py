@@ -1,7 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+import json
+import os
 import urllib.parse
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from importlib.resources import files
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +34,7 @@ PROFILE_FIELDS = {
     "retention",
     "browser_observation",
     "notes",
+    "extraction_mode", "public_redirect_paths", "render_origins",
 }
 RETENTION_POLICIES: dict[str, frozenset[str]] = {
     "public_content": frozenset({"content_hash_and_capture", "metadata_only", "prohibited"}),
@@ -53,6 +58,9 @@ class SiteProfile:
     retention: dict[str, Any]
     browser_observation: dict[str, str]
     notes: tuple[str, ...]
+    extraction_mode: str = "article_markdown"
+    public_redirect_paths: tuple[str, ...] = ()
+    render_origins: tuple[str, ...] = ()
     contract_version: str = CONTRACT_VERSION
 
     @classmethod
@@ -182,6 +190,24 @@ class SiteProfile:
             not isinstance(note, str) or not note for note in notes
         ):
             raise ValueError(f"site profile {profile_id!r} notes must be non-empty strings")
+        from weir.engines.pinned_http import canonical_url
+        mode = value.get("extraction_mode", "article_markdown")
+        paths = value.get("public_redirect_paths", [])
+        origins = value.get("render_origins", [])
+        if mode not in ("article_markdown", "preserve_commerce_fields"):
+            raise ValueError("invalid extraction_mode")
+        for entries in (paths, origins):
+            if (not isinstance(entries, list) or len(entries) > 64 or
+                    any(not isinstance(s, str) or not s for s in entries) or len(set(entries)) != len(entries)):
+                raise ValueError("invalid profile path or origin list")
+        try:
+            if any(not p.startswith("/") or p.startswith("//") or "?" in p or "#" in p or
+                   canonical_url("https://example.org" + p) != "https://example.org" + p for p in paths):
+                raise ValueError("invalid public_redirect_paths")
+            if any(canonical_url(o) != o + "/" or urllib.parse.urlsplit(o).path for o in origins):
+                raise ValueError("invalid render_origins")
+        except EnginePolicyBlocked as exc:
+            raise ValueError("invalid profile URL") from exc
         return cls(
             id=profile_id,
             domains=normalized_domains,
@@ -194,6 +220,7 @@ class SiteProfile:
             retention=dict(retention),
             browser_observation=dict(browser_observation),
             notes=tuple(notes),
+            extraction_mode=mode, public_redirect_paths=tuple(paths), render_origins=tuple(origins),
         )
 
     def matches_host(self, host: str) -> bool:
@@ -218,8 +245,9 @@ class SiteProfile:
 
 
 class SiteProfileRegistry:
-    def __init__(self, profiles: list[SiteProfile] | None = None) -> None:
+    def __init__(self, profiles: list[SiteProfile] | None = None, *, complete: bool = False) -> None:
         profiles = profiles or []
+        self.complete = bool(profiles) and complete
         self._profiles: dict[str, SiteProfile] = {}
         self._sources: dict[str, SiteProfile] = {}
         self._domains: dict[str, SiteProfile] = {}
@@ -252,7 +280,7 @@ class SiteProfileRegistry:
             if not isinstance(value, dict):
                 raise ValueError(f"site profile {path} must contain a YAML object")
             profiles.append(SiteProfile.from_dict(value))
-        return cls(profiles)
+        return cls(profiles, complete=cls._complete(directory, paths))
 
     @classmethod
     def from_resource_directory(cls, directory: Any) -> SiteProfileRegistry:
@@ -279,7 +307,64 @@ class SiteProfileRegistry:
                     f"packaged site profile {path.name} must contain a YAML object"
                 )
             profiles.append(SiteProfile.from_dict(value))
-        return cls(profiles)
+        return cls(profiles, complete=cls._complete(directory, paths))
+
+    @staticmethod
+    def _complete(directory, paths):
+        manifest = directory.joinpath("registry.json")
+        if not manifest.is_file():
+            return False
+        names = json.loads(manifest.read_text(encoding="utf-8"))
+        return names == sorted(p.name for p in paths) and bool(names)
+
+    @classmethod
+    def installed(cls):
+        configured = os.environ.get("WEIR_PROFILE_DIR")
+        if configured:
+            return cls.from_directory(Path(configured))
+        packaged = files("weir").joinpath("data", "profiles")
+        if packaged.is_dir():
+            return cls.from_resource_directory(packaged)
+        return cls.from_directory(Path(__file__).resolve().parents[2] / "profiles")
+
+    def generation(self):
+        rows = [asdict(self._profiles[key]) for key in sorted(self._profiles)]
+        encoded = json.dumps(rows, sort_keys=True, default=sorted, separators=(",", ":")).encode()
+        return hashlib.sha256(encoded).hexdigest()
+
+    def host_profile(self, host):
+        return max((p for p in self._profiles.values() if p.matches_host(host)),
+                   key=lambda p: p.match_specificity(host), default=None)
+
+    def public_decision(self, request, start, current, index):
+        from weir.engines.ebay_connector import is_ebay_item_url
+        from weir.engines.pinned_http import blocked
+        from weir.models import DataClass
+        if not self.complete:
+            raise blocked("profile_registry_incomplete")
+        if request.auth_context != "none" or request.data_class != DataClass.PUBLIC:
+            raise blocked("public_anonymous_required")
+        origin = urllib.parse.urlsplit(current)
+        dest = self.host_profile(origin.hostname)
+        source = self._sources.get(request.source)
+        if request.source and not source:
+            raise blocked("source_not_allowed")
+        if is_ebay_item_url(current):
+            raise blocked("connector_required")
+        contributors = [p for p in (source, self.host_profile(urllib.parse.urlsplit(start).hostname), dest) if p]
+        for p in contributors:
+            if (RequestMode.READ not in p.allowed_modes or p.auth_mode == "dedicated_profile"
+                    or p.preferred_engines == ("ebay",)):
+                raise blocked("profile_forbids_public_read")
+            retention = p.retention.get("public_content", "content_hash_and_capture")
+            if retention == "prohibited" or retention == "metadata_only" and request.capture_policy != "metadata":
+                raise blocked("retention_conflict")
+        if index and origin.path != urllib.parse.urlsplit(start).path and (
+                not dest or origin.path not in dest.public_redirect_paths):
+            raise blocked("sensitive_redirect_target")
+        return {"profile": dest.id if dest else "anonymous-public", "mode": dest.extraction_mode if dest else "article_markdown",
+                "retention": "metadata_only" if any(p.retention.get("public_content") == "metadata_only" for p in contributors)
+                else "content_hash_and_capture"}
 
     def resolve(self, request: WebRequest) -> SiteProfile | None:
         if request.url:

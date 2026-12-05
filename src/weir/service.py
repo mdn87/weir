@@ -57,6 +57,7 @@ from weir.persistence import CacheIntegrityError
 from weir.proposals import ActionProposalStore, ProposalNotFound
 
 ACQUISITION_READ_SCOPE = "acquisition:read"
+WEB_SEARCH_SCOPE = "acquisition:search:web"
 EVIDENCE_READ_SCOPE = "evidence:read"
 COMMAND_READ_SCOPE = "command:read"
 PROPOSAL_WRITE_SCOPE = "proposal:write"
@@ -68,6 +69,7 @@ ACTION_STATUS_SCOPE = "action:status"
 SERVICE_SCOPES = frozenset(
     {
         ACQUISITION_READ_SCOPE,
+        WEB_SEARCH_SCOPE,
         EVIDENCE_READ_SCOPE,
         COMMAND_READ_SCOPE,
         PROPOSAL_WRITE_SCOPE,
@@ -191,7 +193,9 @@ class ClientRegistry:
 
 
 class ServiceRequestError(RuntimeError):
-    def __init__(self, status: HTTPStatus, reason_code: str, message: str) -> None:
+    def __init__(self, status: HTTPStatus, reason_code: str, message: str, *, upstream_status=None, failure_class=None) -> None:
+        self.upstream_status = upstream_status
+        self.failure_class = failure_class
         super().__init__(message)
         self.status = status
         self.reason_code = reason_code
@@ -245,6 +249,8 @@ class WeirServiceApplication:
         if route in {"read", "search", "enrich"}:
             principal.require_scope(ACQUISITION_READ_SCOPE)
             acquisition = self._parse_acquisition(body)
+            if route == "search" and acquisition.request.source == "web":
+                principal.require_scope(WEB_SEARCH_SCOPE)
             principal.require_data_class(acquisition.request.data_class)
             operation = getattr(self.backend, route)
             response = self._backend_call(operation, acquisition)
@@ -254,6 +260,9 @@ class WeirServiceApplication:
                     "invalid_backend_response",
                     "WEIR backend returned an invalid acquisition response",
                 )
+            if response.acquisition.envelope_hash != acquisition.envelope_hash:
+                raise ServiceRequestError(HTTPStatus.BAD_GATEWAY, "invalid_backend_response",
+                                          "WEIR received a different acquisition envelope")
             result = self._json(response.to_dict())
         elif route == "evidence":
             principal.require_scope(EVIDENCE_READ_SCOPE)
@@ -755,12 +764,14 @@ class WeirServiceApplication:
                 status,
                 exc.reason_code,
                 "WEIR backend request failed",
+                upstream_status=exc.upstream_status, failure_class=exc.failure_class,
             ) from exc
         except EnginePolicyBlocked as exc:
             raise ServiceRequestError(
                 HTTPStatus.FORBIDDEN,
-                exc.failure_class.value,
+                exc.reason_code,
                 "WEIR acquisition policy rejected the request",
+                upstream_status=exc.upstream_status, failure_class=exc.failure_class.value,
             ) from exc
         except ControllerConflict as exc:
             raise ServiceRequestError(
@@ -786,17 +797,12 @@ class WeirServiceApplication:
                 "browser_session_not_found",
                 "WEIR browser session was not found",
             ) from exc
-        except AcquisitionFailed as exc:
+        except (AcquisitionFailed, WeirEngineError) as exc:
             raise ServiceRequestError(
                 HTTPStatus.BAD_GATEWAY,
-                exc.failure_class.value,
-                "WEIR acquisition failed",
-            ) from exc
-        except WeirEngineError as exc:
-            raise ServiceRequestError(
-                HTTPStatus.BAD_GATEWAY,
-                exc.failure_class.value,
+                exc.reason_code,
                 "WEIR acquisition engine failed",
+                upstream_status=exc.upstream_status, failure_class=exc.failure_class.value,
             ) from exc
         except (CacheIntegrityError, ContractViolation) as exc:
             raise ServiceRequestError(
@@ -984,6 +990,8 @@ class WeirService(AbstractContextManager["WeirService"]):
                                 "error": {
                                     "reason_code": exc.reason_code,
                                     "message": str(exc),
+                                    **({"upstream_status": exc.upstream_status} if exc.upstream_status is not None else {}),
+                                    **({"failure_class": exc.failure_class} if exc.failure_class else {}),
                                 }
                             }
                         ),

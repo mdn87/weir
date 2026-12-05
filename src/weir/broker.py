@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ipaddress
 import json
 import time
 import uuid
@@ -9,12 +10,16 @@ from typing import Any, Callable
 from weir.engines.base import (
     EngineCannotRead,
     EnginePolicyBlocked,
+    EngineUnavailable,
     FailureClass,
     ReaderEngine,
     SearchEngine,
     WeirEngineError,
 )
-from weir.engines.http_connector import check_target_policy
+from weir.engines.http_connector import HttpConnector, check_target_policy
+from weir.engines.pinned_http import canonical_url, public_address, target
+from weir.engines.web_search import web_search
+from weir.http_cache import HttpCache
 from weir.engines.ebay_connector import is_ebay_item_url
 from weir.evidence import AcquisitionEnvelope, EvidenceReference
 from weir.models import ReaderResult, RequestMode, WebCapture, WebRequest
@@ -214,11 +219,13 @@ class AcquisitionBroker:
         timer: Callable[[], float] = time.perf_counter,
         evidence_id_factory: Callable[[], str] | None = None,
         max_capture_bytes: int = MAX_NORMALIZED_CONTENT_BYTES,
+        web_search_granted: bool = False,
+        web_search_service=None,
     ) -> None:
         if max_capture_bytes < 256:
             raise ValueError("max_capture_bytes must be at least 256")
         self.registry = registry if registry is not None else EngineRegistry()
-        self.profiles = profiles if profiles is not None else SiteProfileRegistry()
+        self.profiles = profiles if profiles is not None else SiteProfileRegistry.installed()
         self.store = store
         self.cache = cache
         self.cache_policy = cache_policy if cache_policy is not None else CachePolicy()
@@ -229,6 +236,8 @@ class AcquisitionBroker:
             lambda: f"evidence-{uuid.uuid4().hex}"
         )
         self.max_capture_bytes = max_capture_bytes
+        self.web_search_granted = web_search_granted
+        self.web_search_service = web_search_service
 
     def read(
         self, acquisition: AcquisitionEnvelope, engine_id: str = "auto"
@@ -241,6 +250,15 @@ class AcquisitionBroker:
 
     def search(self, acquisition: AcquisitionEnvelope) -> AcquisitionResult:
         acquisition = self._validate_bound_acquisition(acquisition)
+        if acquisition.request.source == "web":
+            request = acquisition.request
+            result = web_search(acquisition, granted=self.web_search_granted,
+                                service=self.web_search_service, profiles=self.profiles)
+            result, _, _ = _bound_reader_result(result, request.mode, self.max_capture_bytes)
+            capture, persistence = self.store.persist(WebCapture.from_reader_result(result, request), request)
+            obtained = _CaptureAcquisitionResult(request=request, capture=capture, attempts=(),
+                                                 persistence=persistence, cache=CacheInfo("bypass", "web search"))
+            return self._bind_result(acquisition, obtained)
         result = self._search_request(acquisition.request, persistence_required=True)
         return self._bind_result(acquisition, result)
 
@@ -259,6 +277,8 @@ class AcquisitionBroker:
     def _legacy_search_for_cli(self, request: WebRequest) -> _CaptureAcquisitionResult:
         """Temporary unbound seam reserved for the standalone WEIR CLI."""
 
+        if request.source == "web":
+            raise EnginePolicyBlocked("work_context_required", reason_code="work_context_required")
         return self._search_request(request, persistence_required=False)
 
     def _legacy_enrich_for_cli(self, request: WebRequest) -> _CaptureAcquisitionResult:
@@ -300,6 +320,19 @@ class AcquisitionBroker:
                 and (engine_id not in {"auto", "ebay"}
                      or request.preferred_engine not in {None, "ebay"})):
             raise EnginePolicyBlocked("eBay item reads require the Browse API", reason_code="connector_required")
+        if engine_id in {"oc", "agent-browser-read", "playwright-public"}:
+            host, _ = target(request.url, request.allowed_domains)
+            try:
+                literal = ipaddress.ip_address(host)
+            except ValueError:
+                literal = None
+            if literal is not None and not public_address(str(literal)):
+                raise EnginePolicyBlocked("nonpublic_address", reason_code="nonpublic_address")
+            if engine_id == "playwright-public" and request.capture_policy == "full_evidence":
+                raise EnginePolicyBlocked("capture_policy_unsupported", reason_code="capture_policy_unsupported")
+            code = {"oc":"engine_retired","agent-browser-read":"browser_unqualified",
+                    "playwright-public":"public_render_unqualified"}[engine_id]
+            raise EngineUnavailable(code, reason_code=code)
         if engine_id == "auto":
             route = classify(request)
             candidates = list(route.engine_candidates)
@@ -343,8 +376,8 @@ class AcquisitionBroker:
             raise EnginePolicyBlocked("eBay item enrichment is unavailable", reason_code="connector_required")
         route = RouteDecision(
             route_class="compact_reader",
-            engine_candidates=["oc", "agent-browser-read"],
-            reasons=["listing enrichment uses the bounded rung-2 compact-reader chain"],
+            engine_candidates=["http-html"],
+            reasons=["public page enrichment uses the static HTML reader"],
         )
         candidates, profile = self._prepare(request, list(route.engine_candidates))
         return self._acquire(
@@ -404,8 +437,22 @@ class AcquisitionBroker:
             engine_ids=candidates,
             profile_id=profile.id if profile else None,
         )
+        static = None
+        if len(candidates) == 1 and candidates[0] in {"http", "http-html"}:
+            try:
+                selected = self.registry.get(candidates[0])
+            except KeyError:
+                selected = None
+            if isinstance(selected, HttpConnector):
+                static = selected
+        qualification = None
         try:
-            self._check_public_target(request, candidates)
+            if static is None:
+                self._check_public_target(request, candidates)
+            else:
+                start_url = canonical_url(request.url)
+                qualification = static.qualification()
+                self.profiles.public_decision(request, start_url, start_url, 0)
         except WeirEngineError as exc:
             self._trace(
                 warnings,
@@ -413,16 +460,18 @@ class AcquisitionBroker:
                 request,
                 outcome="failure",
                 failure_class=exc.failure_class.value,
-                reason_code=exc.failure_class.value,
+                reason_code=exc.reason_code,
             )
             raise
 
         cache_decision = self.cache_policy.decide(request)
         cache_key: str | None = None
+        web_cache = None
+        chain = None
         cache_info: CacheInfo | None
         if self.cache is None:
             cache_info = CacheInfo("disabled", "no capture cache is configured")
-        elif not cache_decision.enabled:
+        elif not cache_decision.enabled or (static and self.store is None) or request.source == "web":
             cache_info = CacheInfo("bypass", cache_decision.reason)
             self._trace(
                 warnings,
@@ -431,9 +480,12 @@ class AcquisitionBroker:
                 reason_code="cache_policy_bypass",
             )
         else:
-            cache_key = self.cache.key_for(request, candidates, self.max_capture_bytes)
+            if static:
+                web_cache = HttpCache(self.cache, self.store, request, candidates, self.max_capture_bytes,
+                                      self.profiles, qualification[1])
+            cache_key = web_cache.key if web_cache else self.cache.key_for(request, candidates, self.max_capture_bytes)
             try:
-                cached = self.cache.get(cache_key, cache_decision.ttl_seconds)
+                cached = web_cache.lookup() if web_cache else self.cache.get(cache_key, cache_decision.ttl_seconds)
             except CacheIntegrityError as exc:
                 self._trace(
                     warnings,
@@ -483,7 +535,9 @@ class AcquisitionBroker:
                 # Adapters receive their own copy. A buggy adapter cannot broaden
                 # allowlists or rewrite the hashed request used for provenance.
                 engine_request = WebRequest.from_dict(request.to_dict())
-                if operation == "read":
+                if static:
+                    result, chain = static.acquire(engine_request, self.profiles, qualification)
+                elif operation == "read":
                     if not isinstance(engine, ReaderEngine):
                         raise TypeError(f"engine {engine_id!r} has no read capability")
                     result = engine.read(engine_request)
@@ -491,7 +545,7 @@ class AcquisitionBroker:
                     if not isinstance(engine, SearchEngine):
                         raise TypeError(f"engine {engine_id!r} has no search capability")
                     result = engine.search(engine_request)
-                if request.url and not (engine_id == "fake" and self.allow_test_engine):
+                if not static and request.url and not (engine_id == "fake" and self.allow_test_engine):
                     # External readers may follow redirects internally. Revalidate
                     # the returned target before retaining or exposing evidence.
                     check_target_policy(result.final_url, request.allowed_domains)
@@ -595,9 +649,17 @@ class AcquisitionBroker:
                 )
         capture = apply_capture_policy(capture, request)
 
+        if static and chain and self.store is not None and persistence and persistence.stored and web_cache is None:
+            proof = HttpCache(self.cache or FileCaptureCache(self.store.root / "cache"), self.store, request,
+                              candidates, self.max_capture_bytes, self.profiles, qualification[1])
+            proof.publish(capture, chain, 0)
         if self.cache is not None and cache_decision.enabled and cache_key is not None:
             try:
-                self.cache.put(cache_key, capture)
+                if web_cache:
+                    if persistence and persistence.stored and chain:
+                        web_cache.publish(capture, chain, cache_decision.ttl_seconds)
+                else:
+                    self.cache.put(cache_key, capture)
             except OSError as exc:
                 warnings.append(f"capture cache write failed: {exc}")
 
@@ -714,9 +776,13 @@ def _bound_reader_result(
     content_bytes = len(encoded)
     if content_bytes <= max_bytes:
         return result, content_bytes, False
-    if mode is RequestMode.SEARCH:
+    if (mode is RequestMode.SEARCH or result.engine == "ebay" or
+            (result.engine in {"http", "http-html"} and
+             (not isinstance(result.content, dict) or "markdown" not in result.content
+              or "commerce_fields" in result.content))):
         raise EngineCannotRead(
-            f"structured search result exceeds the {max_bytes}-byte normalized-content limit"
+            f"structured result exceeds the {max_bytes}-byte normalized-content limit",
+            reason_code="structured_content_too_large",
         )
 
     marker: dict[str, Any] = {

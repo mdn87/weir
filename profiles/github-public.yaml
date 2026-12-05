@@ -5,8 +5,7 @@ domains:
   - api.github.com
 preferred_engines:
   - http
-  - oc
-  - agent-browser-read
+  - http-html
 auth_mode: optional
 allowed_modes:
   - discover

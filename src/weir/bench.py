@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from weir.engines.base import ReaderEngine, WeirEngineError
 from weir.engines.ebay_connector import is_ebay_item_url
@@ -43,6 +44,7 @@ class BenchRecord:
     verdict: str
     failure_class: str | None = None
     failure_detail: str | None = None
+    upstream_status: int | None = None
     capture_id: str | None = None
     content_hash: str | None = None
     content_chars: int | None = None
@@ -66,11 +68,25 @@ def load_corpus(path: Path) -> list[BenchTask]:
     return [BenchTask.from_dict(task) for task in tasks]
 
 
+def _display_url(url):
+    try:
+        parsed = urlsplit(url)
+        return urlunsplit((parsed.scheme, parsed.netloc.rsplit("@", 1)[-1], parsed.path, "", ""))
+    except ValueError:
+        return ""
+
+
 def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
+    public_url = _display_url(task.url)
     if is_ebay_item_url(task.url):
-        return BenchRecord(run_id, task.task_id, task.task_class, task.url, engine.id, None,
+        return BenchRecord(run_id, task.task_id, task.task_class, public_url, engine.id, None,
                            datetime.now(timezone.utc).isoformat(), 0.0, "skipped",
                            "policy_blocked", "connector_required")
+    inactive = {"oc":"engine_retired","agent-browser-read":"browser_unqualified",
+                "playwright-public":"public_render_unqualified"}
+    if engine.id in inactive:
+        return BenchRecord(run_id, task.task_id, task.task_class, public_url, engine.id, None,
+                           datetime.now(timezone.utc).isoformat(), 0, "skipped", "engine_unavailable", inactive[engine.id])
     probe = engine.probe()
     request = WebRequest(
         request_id=f"webreq-{uuid.uuid4().hex}",
@@ -91,14 +107,15 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
             run_id=run_id,
             task_id=task.task_id,
             task_class=task.task_class,
-            url=task.url,
+            url=public_url,
             engine=engine.id,
             engine_version=probe.version,
             started_at=started_at,
             latency_seconds=0.0,
             verdict="skipped",
             failure_class="engine_unavailable",
-            failure_detail="engine_unavailable",
+            failure_detail=probe.detail if probe.detail in {"transport_unavailable", "transport_unqualified",
+                                                            "engine_retired", "browser_unqualified"} else "engine_unavailable",
         )
 
     try:
@@ -108,7 +125,7 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
             run_id=run_id,
             task_id=task.task_id,
             task_class=task.task_class,
-            url=task.url,
+            url=public_url,
             engine=engine.id,
             engine_version=probe.version,
             started_at=started_at,
@@ -116,6 +133,7 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
             verdict="failure",
             failure_class=_failure_class(exc),
             failure_detail=getattr(exc, "reason_code", _failure_class(exc)),
+            upstream_status=getattr(exc, "upstream_status", None),
         )
 
     latency = round(time.perf_counter() - started, 3)
@@ -127,7 +145,7 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
         run_id=run_id,
         task_id=task.task_id,
         task_class=task.task_class,
-        url=task.url,
+        url=public_url,
         engine=engine.id,
         engine_version=probe.version or result.engine_version,
         started_at=started_at,
@@ -137,7 +155,7 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
         content_hash=capture.content_hash,
         content_chars=content_chars,
         title=capture.title,
-        final_url=capture.final_url,
+        final_url=_display_url(capture.final_url),
         diagnostics=result.diagnostics,
     )
 
@@ -151,8 +169,17 @@ def run_benchmark(
     run_id = run_id or f"bench-{uuid.uuid4().hex}"
     records: list[BenchRecord] = []
     for task in tasks:
+        stopped = False
         for engine in engines:
-            records.append(run_task(engine, task, run_id))
+            if stopped:
+                records.append(BenchRecord(run_id, task.task_id, task.task_class, records[-1].url, engine.id, None,
+                                           datetime.now(timezone.utc).isoformat(), 0, "skipped",
+                                           "policy_blocked", "prior_terminal_outcome"))
+                continue
+            record = run_task(engine, task, run_id)
+            records.append(record)
+            stopped = record.failure_class in {"access_denied", "auth_required", "rate_limited",
+                                               "challenge", "javascript_required", "inconclusive", "policy_blocked"}
 
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{run_id}.jsonl"

@@ -17,7 +17,7 @@ class build_py(_build_py):
         package_data = Path(self.build_lib) / "weir" / "data"
         for directory, patterns in (
             ("contracts", ("*.json", "*.sha256")),
-            ("profiles", ("*.yaml", "*.yml")),
+            ("profiles", ("*.yaml", "*.yml", "registry.json")),
         ):
             source_root = ROOT / directory
             for pattern in patterns:

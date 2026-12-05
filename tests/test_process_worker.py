@@ -55,9 +55,20 @@ class FailingWorker(ScriptedBrowserWorker):
 
 
 class ProcessTreeWorker(ScriptedBrowserWorker):
-    def __init__(self, marker: str) -> None:
+    def __init__(self, marker: str, *, prepare_at_start: bool = False) -> None:
         super().__init__()
         self.marker = Path(marker)
+        self.prepared = prepare_at_start
+        if prepare_at_start:
+            self._start_descendant()
+
+    def _start_descendant(self):
+        creation_flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            creationflags=creation_flags,
+        )
+        _write_pid_marker(self.marker, child.pid)
 
     def observe(
         self,
@@ -66,12 +77,8 @@ class ProcessTreeWorker(ScriptedBrowserWorker):
         *,
         include_screenshot: bool = False,
     ):
-        creation_flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-        child = subprocess.Popen(
-            [sys.executable, "-c", "import time; time.sleep(30)"],
-            creationflags=creation_flags,
-        )
-        _write_pid_marker(self.marker, child.pid)
+        if not self.prepared:
+            self._start_descendant()
         time.sleep(30)
         return super().observe(
             session_id,
@@ -386,10 +393,13 @@ class ProcessBrowserWorkerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             marker = Path(temp) / "grandchild.pid"
             worker = ProcessBrowserWorker(
-                functools.partial(ProcessTreeWorker, str(marker)),
+                functools.partial(ProcessTreeWorker, str(marker), prepare_at_start=True),
                 call_timeout_seconds=0.5,
                 shutdown_timeout_seconds=2,
             )
+            # The deadline measures teardown of an existing tree. Slow process
+            # creation must not consume the half-second deadline before it exists.
+            self.assertTrue(_pid_exists(int(marker.read_text(encoding="ascii"))))
             command = _command(
                 "observe",
                 {"session_id": "session-process-1"},

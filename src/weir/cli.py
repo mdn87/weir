@@ -60,7 +60,7 @@ def _parser() -> argparse.ArgumentParser:
     read.add_argument("url")
     read.add_argument(
         "--engine",
-        choices=["auto", "http", "ebay", "oc", "agent-browser-read", "fake"],
+        choices=["auto", "http", "http-html", "ebay", "oc", "agent-browser-read", "playwright-public", "fake"],
         default="auto",
     )
     read.add_argument("--run-id", default=None)
@@ -73,6 +73,7 @@ def _parser() -> argparse.ArgumentParser:
     )
     search.add_argument("query")
     search.add_argument("--source", default="ebay")
+    search.add_argument("--work-context", help="path to the caller's validated WorkContext JSON for web search")
     search.add_argument(
         "--pages", type=_positive_int, default=1, help="maximum result pages to fetch"
     )
@@ -131,6 +132,7 @@ def _broker(registry: EngineRegistry, allow_test_engine: bool = False) -> Acquis
         cache=FileCaptureCache(state_dir / "cache") if state_dir else None,
         trace_sink=JsonlTraceSink(Path(trace_value)) if trace_value else None,
         allow_test_engine=allow_test_engine,
+        web_search_granted=os.environ.get("LUGOS_WEB_SEARCH_WEB_ENABLED") == "1",
     )
 
 
@@ -213,17 +215,30 @@ def main(argv: list[str] | None = None) -> int:
             run_id=args.run_id or f"local-{uuid.uuid4().hex}",
             mode=RequestMode.SEARCH,
             data_class=DataClass.PUBLIC,
-            auth_context="app",
+            auth_context="none" if source == "web" else "app",
             query=args.query,
             source=source,
             constraints=args.constraints,
-            profile_id=f"{source}-app",
+            profile_id=None if source == "web" else f"{source}-app",
             maximum_depth=max(args.pages - 1, 0),
             evidence_required=True,
             side_effects_allowed=False,
         )
         try:
-            result = _broker(registry)._legacy_search_for_cli(request)
+            broker = _broker(registry)
+            if source == "web":
+                from weir.engines.base import EnginePolicyBlocked
+                from weir.evidence import AcquisitionEnvelope
+                from weir.work_context import WorkContext
+                if not args.work_context or broker.store is None:
+                    raise EnginePolicyBlocked("work_context_required", reason_code="work_context_required")
+                context = WorkContext.from_dict(json.loads(Path(args.work_context).read_text(encoding="utf-8")))
+                if args.run_id and args.run_id != context.run_id:
+                    raise EnginePolicyBlocked("acquisition_run_mismatch", reason_code="acquisition_run_mismatch")
+                request.run_id, request.request_id = context.run_id, context.correlation_id
+                result = broker.search(AcquisitionEnvelope.create(work_context=context, request=request))
+            else:
+                result = broker._legacy_search_for_cli(request)
         except (AcquisitionFailed, WeirEngineError, ValueError, OSError) as exc:
             return _print_error(exc)
         print(json.dumps(result.to_envelope(), indent=2))

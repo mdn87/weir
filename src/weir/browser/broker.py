@@ -533,7 +533,7 @@ class BrowserSessionBroker:
                 "kind": "browser_observation",
                 "observation": observation.to_dict(),
                 "work_context": context.to_dict(),
-                "worker_notes": list(raw.notes),
+                "worker_notes": [note for note in raw.notes if note != "returned_elements_complete"],
             }
             if _json_size(capture_content) > self.max_capture_bytes:
                 raise EngineFailure(
@@ -565,6 +565,8 @@ class BrowserSessionBroker:
                 raise EnginePolicyBlocked(
                     "browser observations require durable evidence retention"
                 )
+            if raw.notes == ("returned_elements_complete",):
+                self.capture_store.record_complete_observation(capture, observation)
             result = {
                 "session_id": session_id,
                 "revision": reserved.revision + 1,

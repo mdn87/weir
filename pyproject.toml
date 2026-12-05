@@ -13,7 +13,8 @@ authors = [{name = "Matthew Newman"}]
 dependencies = ["PyYAML>=6.0", "cryptography>=42.0"]
 
 [project.optional-dependencies]
-test = ["jsonschema>=4.21", "pytest>=8", "Pillow>=11,<13"]
+web = ["curl_cffi==0.17.0", "lxml>=5,<7", "idna>=3.6,<4", "certifi>=2024.2.2"]
+test = ["jsonschema>=4.21", "pytest>=8", "Pillow>=11,<13", "h2>=4.2,<5"]
 browser = ["playwright>=1.61,<2"]
 visual = ["Pillow>=11,<13"]
 

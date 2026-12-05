@@ -157,9 +157,9 @@ def _canonical_url(raw_url: str) -> str:
 
 def ebay_legacy_item_id(raw_url: str) -> str | None:
     """Return a legacy item id only for a genuine HTTPS eBay item URL."""
-    parts = urllib.parse.urlsplit(raw_url)
-    host = (parts.hostname or "").lower()
     try:
+        parts = urllib.parse.urlsplit(raw_url)
+        host = (parts.hostname or "").lower()
         port = parts.port
     except ValueError:
         return None

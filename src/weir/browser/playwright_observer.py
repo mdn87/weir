@@ -380,6 +380,26 @@ class PlaywrightObserverWorker(BrowserWorker):
             include_screenshot,
         )
 
+    def observe_scopes(self, session_id, command, *, revision, epoch):
+        """Observe allowed frame/open-shadow scopes in an already admitted session."""
+        return self._on_worker_thread(session_id, self._observe_scopes_serialized, session_id, command, revision, epoch)
+
+    def _observe_scopes_serialized(self, session_id, command, revision, epoch):
+        from weir.browser.observation_v2 import collect_scoped_observation
+        command.validate_for("observe", {"session_id": session_id})
+        live = self._required_session(session_id, command)
+        if (revision, epoch) != (command.expected_revision, command.session_epoch):
+            raise StaleWorkerCommand("scoped observation revision or epoch changed")
+        generation = live.containment.document_generation
+        origin = urlsplit(live.page.url)
+        allowed = {f"{origin.scheme}://{origin.netloc}"}
+        def binding():
+            if generation != live.containment.document_generation:
+                raise StaleWorkerCommand("document changed during scoped observation")
+            _remaining_milliseconds(command)
+            return session_id, revision, epoch
+        return collect_scoped_observation(live.page, current_binding=binding, allowed_origins=allowed)
+
     def _observe_serialized(
         self,
         session_id: str,
@@ -423,6 +443,8 @@ class PlaywrightObserverWorker(BrowserWorker):
         notes = ()
         if live.containment.blocked_count:
             notes = (f"blocked_resources={live.containment.blocked_count}",)
+        if not notes and len(elements) < self.max_elements:
+            notes = ("returned_elements_complete",)
         result = WorkerObservation(
             url=final_url,
             title=title,
