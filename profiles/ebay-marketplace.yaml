@@ -7,8 +7,6 @@ sources:
   - ebay
 preferred_engines:
   - ebay
-  - oc
-  - agent-browser-read
 auth_mode: optional
 allowed_modes:
   - search
@@ -16,9 +14,9 @@ allowed_modes:
 approval_risks: []
 known_failures:
   api_credentials_missing: connector_unavailable
-  item_page_thin: escalate_reader
+  unsupported_item_group: unsupported_item_group
 retention:
   public_content: content_hash_and_capture
 notes:
   - The Browse API connector is preferred for structured search and item detail.
-  - Compact page readers remain available for evidence enrichment.
+  - Item reads use only the first-party connector for the item's marketplace.

@@ -15,6 +15,9 @@ class FailureClass(StrEnum):
     CANNOT_READ = "cannot_read"
     JAVASCRIPT_REQUIRED = "javascript_required"
     AUTH_REQUIRED = "auth_required"
+    ACCESS_DENIED = "access_denied"
+    RATE_LIMITED = "rate_limited"
+    INCONCLUSIVE = "inconclusive"
     CHALLENGE = "challenge"
     POLICY_BLOCKED = "policy_blocked"
     APPROVAL_REQUIRED = "approval_required"
@@ -35,9 +38,14 @@ class WeirEngineError(RuntimeError):
 
     default_failure_class = FailureClass.UNKNOWN
 
-    def __init__(self, message: str, failure_class: FailureClass | None = None) -> None:
+    def __init__(
+        self, message: str, failure_class: FailureClass | None = None, *,
+        reason_code: str | None = None, upstream_status: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.failure_class = failure_class or self.default_failure_class
+        self.reason_code = reason_code or getattr(self, "reason_code", self.failure_class.value)
+        self.upstream_status = upstream_status
 
 
 class EngineUnavailable(WeirEngineError):

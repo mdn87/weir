@@ -99,7 +99,7 @@ class HostedReviewRegressions(unittest.TestCase):
                     )
 
                 engine = EbayConnector(environ=ENV, sleeper=lambda _: None)
-                with mock.patch("urllib.request.urlopen", side_effect=fail_request) as send:
+                with mock.patch("urllib.request.OpenerDirector.open", side_effect=fail_request) as send:
                     with self.assertRaises(EngineFailure) as raised:
                         engine._access_token("ebay-app")
                     self.assertEqual(raised.exception.failure_class, FailureClass.NETWORK_FAILURE)

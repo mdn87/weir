@@ -15,6 +15,7 @@ from weir.engines.base import (
     WeirEngineError,
 )
 from weir.engines.http_connector import check_target_policy
+from weir.engines.ebay_connector import is_ebay_item_url
 from weir.evidence import AcquisitionEnvelope, EvidenceReference
 from weir.models import ReaderResult, RequestMode, WebCapture, WebRequest
 from weir.persistence import (
@@ -39,6 +40,8 @@ class EngineAttempt:
     duration_ms: float
     failure_class: str | None = None
     error: str | None = None
+    reason_code: str | None = None
+    upstream_status: int | None = None
 
     def failure_dict(self) -> dict[str, Any]:
         value: dict[str, Any] = {
@@ -47,6 +50,10 @@ class EngineAttempt:
             "error": self.error,
             "duration_ms": self.duration_ms,
         }
+        if self.reason_code:
+            value["reason_code"] = self.reason_code
+        if self.upstream_status is not None:
+            value["upstream_status"] = self.upstream_status
         return value
 
 
@@ -167,13 +174,21 @@ class AcquisitionFailed(RuntimeError):
         self.attempts = tuple(attempts or [])
         self.route = route
         self.failure_class = failure_class
+        last = self.attempts[-1] if self.attempts else None
+        self.reason_code = (last.reason_code if last else None) or self.failure_class.value
+        self.upstream_status = last.upstream_status if last else None
 
     def to_envelope(self) -> dict[str, Any]:
         value: dict[str, Any] = {
             "ok": False,
             "class": self.failure_class.value,
-            "error": str(self),
+            "error": ("eBay credentials not configured (WEIR_EBAY_CLIENT_ID / WEIR_EBAY_CLIENT_SECRET)"
+                      if self.reason_code == "credentials_not_configured"
+                      else self.reason_code),
+            "reason_code": self.reason_code,
         }
+        if self.upstream_status is not None:
+            value["upstream_status"] = self.upstream_status
         if self.route is not None:
             value["route"] = self.route.to_dict()
         failures = [
@@ -281,6 +296,10 @@ class AcquisitionBroker:
         request.validate()
         if request.mode is not RequestMode.READ:
             raise ValueError("AcquisitionBroker.read requires mode=read")
+        if (request.url and is_ebay_item_url(request.url)
+                and (engine_id not in {"auto", "ebay"}
+                     or request.preferred_engine not in {None, "ebay"})):
+            raise EnginePolicyBlocked("eBay item reads require the Browse API", reason_code="connector_required")
         if engine_id == "auto":
             route = classify(request)
             candidates = list(route.engine_candidates)
@@ -320,6 +339,8 @@ class AcquisitionBroker:
         request.validate()
         if request.mode is not RequestMode.READ:
             raise ValueError("AcquisitionBroker.enrich requires mode=read")
+        if request.url and is_ebay_item_url(request.url):
+            raise EnginePolicyBlocked("eBay item enrichment is unavailable", reason_code="connector_required")
         route = RouteDecision(
             route_class="compact_reader",
             engine_candidates=["oc", "agent-browser-read"],
@@ -485,7 +506,9 @@ class AcquisitionBroker:
                     outcome="failure",
                     duration_ms=round((self._timer() - started) * 1000, 3),
                     failure_class=failure_class.value,
-                    error=str(exc),
+                    error=failure_class.value,
+                    reason_code=getattr(exc, "reason_code", failure_class.value),
+                    upstream_status=getattr(exc, "upstream_status", None),
                 )
                 attempts.append(attempt)
                 self._trace(
@@ -498,9 +521,13 @@ class AcquisitionBroker:
                     reason_code=getattr(exc, "reason_code", failure_class.value),
                     duration_ms=attempt.duration_ms,
                 )
-                if isinstance(exc, EnginePolicyBlocked):
+                if (isinstance(exc, EnginePolicyBlocked) or engine_id == "ebay" or failure_class in {
+                    FailureClass.AUTH_REQUIRED, FailureClass.ACCESS_DENIED, FailureClass.RATE_LIMITED,
+                    FailureClass.CHALLENGE, FailureClass.BLOCKED_TARGET, FailureClass.INCONCLUSIVE,
+                    FailureClass.JAVASCRIPT_REQUIRED,
+                }):
                     raise AcquisitionFailed(
-                        str(exc), attempts, route, FailureClass.POLICY_BLOCKED
+                        attempt.reason_code or failure_class.value, attempts, route, failure_class
                     ) from exc
                 if index + 1 < len(candidates):
                     self._trace(

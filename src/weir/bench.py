@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from weir.engines.base import ReaderEngine, WeirEngineError
+from weir.engines.ebay_connector import is_ebay_item_url
 from weir.models import DataClass, RequestMode, WebCapture, WebRequest
 
 
@@ -66,6 +67,10 @@ def load_corpus(path: Path) -> list[BenchTask]:
 
 
 def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
+    if is_ebay_item_url(task.url):
+        return BenchRecord(run_id, task.task_id, task.task_class, task.url, engine.id, None,
+                           datetime.now(timezone.utc).isoformat(), 0.0, "skipped",
+                           "policy_blocked", "connector_required")
     probe = engine.probe()
     request = WebRequest(
         request_id=f"webreq-{uuid.uuid4().hex}",
@@ -93,7 +98,7 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
             latency_seconds=0.0,
             verdict="skipped",
             failure_class="engine_unavailable",
-            failure_detail=probe.detail,
+            failure_detail="engine_unavailable",
         )
 
     try:
@@ -110,7 +115,7 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
             latency_seconds=round(time.perf_counter() - started, 3),
             verdict="failure",
             failure_class=_failure_class(exc),
-            failure_detail=str(exc),
+            failure_detail=getattr(exc, "reason_code", _failure_class(exc)),
         )
 
     latency = round(time.perf_counter() - started, 3)

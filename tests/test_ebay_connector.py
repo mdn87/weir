@@ -174,7 +174,7 @@ class EbaySearchTests(unittest.TestCase):
         self.assertFalse(any("attacker.example" in url for url in seen_urls))
 
     def test_transient_api_failures_retry_with_a_small_bound(self):
-        statuses = [429, 503, 200]
+        statuses = [502, 503, 200]
         sleeps = []
 
         def flaky_transport(req):
@@ -192,7 +192,7 @@ class EbaySearchTests(unittest.TestCase):
         def throttled_transport(req):
             if "/oauth2/token" in req.full_url:
                 return 200, TOKEN_RESPONSE
-            return 429, b"{}"
+            return 503, b"{}"
 
         engine = EbayConnector(transport=throttled_transport, environ=ENV, sleeper=lambda _: None)
         with self.assertRaises(EngineFailure) as raised:
@@ -316,7 +316,7 @@ class SearchRoutingTests(unittest.TestCase):
             profile_id="ebay-app",
             url="https://www.ebay.com/itm/example/110001",
         )
-        self.assertEqual(classify(request).engine_candidates, ["ebay", "oc", "agent-browser-read"])
+        self.assertEqual(classify(request).engine_candidates, ["ebay"])
 
 
 if __name__ == "__main__":

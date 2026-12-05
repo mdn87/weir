@@ -282,6 +282,10 @@ class SiteProfileRegistry:
         return cls(profiles)
 
     def resolve(self, request: WebRequest) -> SiteProfile | None:
+        if request.url:
+            from weir.engines.ebay_connector import is_ebay_item_url
+            if is_ebay_item_url(request.url):
+                return self._profiles.get("ebay-marketplace")
         if request.source and request.source in self._sources:
             return self._sources[request.source]
         if not request.url:

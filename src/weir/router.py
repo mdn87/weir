@@ -126,19 +126,10 @@ def classify(request: WebRequest) -> RouteDecision:
         )
 
     if is_ebay_item_url(request.url):
-        candidates = ["ebay", "oc", "agent-browser-read"]
-        reasons = [
-            "eBay item URL has a first-party Browse API connector; compact readers remain fallbacks"
-        ]
-        if request.preferred_engine in candidates and request.preferred_engine != candidates[0]:
-            candidates = [request.preferred_engine] + [
-                item for item in candidates if item != request.preferred_engine
-            ]
-            reasons.append(f"caller preference {request.preferred_engine!r} honored (advisory)")
         return RouteDecision(
             route_class="connector",
-            engine_candidates=candidates,
-            reasons=reasons,
+            engine_candidates=["ebay"],
+            reasons=["eBay item URLs are read exclusively through the first-party Browse API"],
         )
 
     api_reasons = _looks_api_shaped(request.url)

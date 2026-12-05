@@ -72,14 +72,13 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(decision.route_class, "unsupported")
         self.assertEqual(decision.engine_candidates, [])
 
-    def test_ebay_caller_preference_remains_advisory(self):
+    def test_item_policy_cannot_be_replaced_by_a_reader_preference(self):
         request = _request(
             "https://www.ebay.com/itm/110001",
             preferred_engine="agent-browser-read",
         )
         decision = classify(request)
-        self.assertEqual(decision.engine_candidates[0], "agent-browser-read")
-        self.assertIn("ebay", decision.engine_candidates)
+        self.assertEqual(decision.engine_candidates, ["ebay"])
 
 
 if __name__ == "__main__":

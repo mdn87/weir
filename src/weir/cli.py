@@ -138,7 +138,11 @@ def _error_envelope(exc: Exception) -> dict:
     if isinstance(exc, AcquisitionFailed):
         return exc.to_envelope()
     if isinstance(exc, WeirEngineError):
-        return {"ok": False, "class": exc.failure_class.value, "error": str(exc)}
+        result = {"ok": False, "class": exc.failure_class.value, "error": exc.reason_code,
+                  "reason_code": exc.reason_code}
+        if exc.upstream_status is not None:
+            result["upstream_status"] = exc.upstream_status
+        return result
     return {"ok": False, "class": FailureClass.UNKNOWN.value, "error": str(exc)}
 
 
