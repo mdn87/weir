@@ -2,9 +2,11 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from weir.bench import BenchTask, load_corpus, run_benchmark, summarize
+from weir.bench import BenchRecord, BenchTask, load_corpus, run_benchmark, summarize
 from weir.engines import FakeReader
+from weir.engines.base import EngineFailure
 
 CORPUS = Path(__file__).resolve().parents[1] / "benchmarks" / "tasks" / "fake-smoke.json"
 
@@ -41,6 +43,25 @@ class BenchTests(unittest.TestCase):
             record = json.loads(out_path.read_text(encoding="utf-8").splitlines()[0])
         self.assertEqual(record["engine"], "fake")
         self.assertEqual(record["run_id"], "bench-jsonl")
+
+    def test_unrecognized_engine_reason_stays_out_of_benchmark_output(self):
+        reader = FakeReader()
+        failure = EngineFailure(
+            "private fixture message", reason_code="private_fixture_reason", upstream_status=700,
+        )
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(reader, "read", side_effect=failure),
+        ):
+            path, records = run_benchmark([reader], [BenchTask("owned", "fake://ok/a")], Path(tmp))
+            output = path.read_text(encoding="utf-8")
+        self.assertEqual(records[0].reason_code, "engine_failure")
+        self.assertIsNone(records[0].upstream_status)
+        self.assertNotIn("private", output)
+        row = json.loads(output)
+        self.assertEqual(BenchRecord(**row), records[0])
+        del row["reason_code"]
+        self.assertEqual(BenchRecord(**row), records[0])
 
     def test_summarize_counts_by_engine(self):
         tasks = load_corpus(CORPUS)

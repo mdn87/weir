@@ -28,11 +28,6 @@ _BLOCK = {
     "p",
     "header",
     "blockquote",
-    "ul",
-    "ol",
-    "table",
-    "thead",
-    "tbody",
     "footer",
 }
 
@@ -45,17 +40,91 @@ def text_of(node):
     return " ".join(" ".join(node.itertext()).split())
 
 
+def _markdown_children(node, base):
+    parts = [re.sub(r"\s+", " ", node.text or "")]
+    for child in node:
+        parts.append(_markdown(child, base))
+        parts.append(re.sub(r"\s+", " ", child.tail or ""))
+    return "".join(parts)
+
+
+def _ordinal(value, default):
+    if value and re.fullmatch(r"[+-]?[0-9]{1,9}", value.strip()):
+        return int(value)
+    return default
+
+
+def _list_markdown(node, base):
+    items = node.findall("li")
+    ordered = node.tag == "ol"
+    step = -1 if "reversed" in node.attrib else 1
+    number = _ordinal(node.get("start"), len(items) if step < 0 else 1)
+    previous = None
+    delimiter = "."
+    lines = []
+    for item in items:
+        marker = "- "
+        if ordered:
+            number = _ordinal(item.get("value"), number)
+            # CommonMark takes only the first ordinal of each list. A new
+            # delimiter starts a new list when HTML resets or reverses the count.
+            if previous is not None and number != previous + 1:
+                delimiter = ")" if delimiter == "." else "."
+            marker = f"{number}{delimiter} "
+            previous = number
+            number += step
+        content = _markdown_children(item, base).strip().splitlines() or [""]
+        lines.append(marker + content[0])
+        indent = " " * len(marker)
+        lines.extend(indent + line if line else "" for line in content[1:])
+    boundary = "\n" if node.getparent() is not None and node.getparent().tag == "li" else "\n\n"
+    return boundary + "\n".join(lines) + boundary
+
+
+def _table_markdown(table, base):
+    caption = table.find("caption")
+    lines = [_markdown_children(caption, base).strip(), ""] if caption is not None else []
+    rows = []
+    header = []
+    for row in table.xpath("./tr|./thead/tr|./tbody/tr|./tfoot/tr"):
+        cells = [cell for cell in row if cell.tag in {"td", "th"}]
+        if not cells:
+            continue
+        values = [
+            " ".join(_markdown_children(cell, base).strip().splitlines()).replace("|", "\\|")
+            for cell in cells
+        ]
+        if not rows and not header and (
+            row.getparent().tag == "thead" or all(cell.tag == "th" for cell in cells)
+        ):
+            header = values
+        else:
+            rows.append(values)
+    if header or rows:
+        width = max([len(header), *(len(row) for row in rows)])
+        header.extend([""] * (width - len(header)))
+        for row in (header, ["---"] * width, *rows):
+            lines.append("| " + " | ".join(row) + " |")
+    return "\n\n" + "\n".join(lines) + "\n\n"
+
+
+def _code_fence(value, minimum):
+    return "`" * max(minimum, 1 + max((len(v) for v in re.findall(r"`+", value)), default=0))
+
+
 def _markdown(node, base):
     tag = node.tag
     if not isinstance(tag, str):
         return ""
     if tag == "pre":
         value = "".join(node.itertext()).strip("\n")
-        fence = "`" * max(3, 1 + max((len(v) for v in re.findall(r"`+", value)), default=0))
+        fence = _code_fence(value, 3)
         return "\n\n" + fence + "\n" + value + "\n" + fence + "\n\n"
-    inner = re.sub(r"\s+", " ", node.text or "")
-    for child in node:
-        inner += _markdown(child, base) + re.sub(r"\s+", " ", child.tail or "")
+    if tag in {"ol", "ul"}:
+        return _list_markdown(node, base)
+    if tag == "table":
+        return _table_markdown(node, base)
+    inner = _markdown_children(node, base)
     if re.fullmatch("h[1-6]", tag):
         return "\n\n" + "#" * int(tag[1]) + " " + inner.strip() + "\n\n"
     if tag == "a":
@@ -71,13 +140,10 @@ def _markdown(node, base):
     if tag == "br":
         return "\n"
     if tag == "code":
-        return "`" + inner.strip() + "`"
-    if tag == "tr":
-        cells = [text_of(c).replace("|", "\\|") for c in node if c.tag in {"td", "th"}]
-        row = "| " + " | ".join(cells) + " |"
-        if any(c.tag == "th" for c in node):
-            row += "\n| " + " | ".join("---" for _ in cells) + " |"
-        return row + "\n"
+        value = inner.strip()
+        fence = _code_fence(value, 1)
+        pad = " " if value.startswith("`") or value.endswith("`") else ""
+        return fence + pad + value + pad + fence
     return "\n\n" + inner.strip() + "\n\n" if tag in _BLOCK else inner
 
 
