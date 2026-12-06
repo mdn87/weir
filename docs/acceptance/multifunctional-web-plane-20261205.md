@@ -14,7 +14,7 @@ The seven-round Codex and Claude Roundtable reached its configured limit on Dece
 
 ## Live acquisition
 
-The campaign reserved each target before transmission. Ten of eleven eligible historical targets returned HTTP 200 and produced captures. The RSS feed produced a transfer failure without an observed response status. Its reservation remains closed. The four historical denial or challenge targets were skipped. Each host also read a different immutable file from the Weir project and matched it to its Git blob. These live observations came from the preceding candidate. The final wheel passed all 66 controlled HTTP checks on each host without repeating the live campaign. [Sanitized results and provenance](multifunctional-web-plane-20261205.json)
+The campaign reserved each target before transmission. Ten of eleven eligible historical targets returned HTTP 200 and produced captures. The RSS feed produced a transfer failure without an observed response status. Its reservation remains closed. The four historical denial or challenge targets were skipped. Each host also read a different immutable file from the Weir project and matched it to its Git blob. These live observations came from the preceding candidate. The December 5 wheel passed all 66 controlled HTTP checks on each host without repeating the live campaign. [Sanitized results and provenance](multifunctional-web-plane-20261205.json)
 
 ## Operations
 
@@ -23,3 +23,9 @@ The native Taskmaster objective is `weir/multifunctional-web-plane`. Its dedicat
 Both Autowork implementation workers stopped before receiving the assignment because the installed Codex CLI could not attest that `daemon_updates` was disabled. The parent session implemented and verified the changes. Host qualification receipts were created in the isolated acceptance environments. Production activation is a separate operator action.
 
 The companion MCP adapter requires its existing search grant and `LUGOS_WEB_SEARCH_WEB_ENABLED` before selecting a provider. A check against the merged adapter and the Weir client accepted an empty response from the owned provider. When the same client returned that capture for a different query, the adapter rejected it with `acquisition_binding_mismatch`. The existing nested authority-key checks remain in place. [MCP change](https://github.com/mdn87/lugos-mcp/pull/64)
+
+## December 6 UTC follow-up
+
+Commit `d33629a` preserves numbered and nested lists, table headers and rows, links, and inline code when HTML is converted to Markdown. Benchmark JSONL now includes `reason_code` alongside `failure_detail`. An owned HTTP 429 produced one request, a `rate_limited` failure with `http_429`, and a `prior_terminal_outcome` record for the skipped reader. An independent read of the installed CLI’s offline JSONL confirmed the expected reason field for all three records.
+
+The same wheel passed 487 tests on Windows and 503 on Linux, with 22 and 6 skipped respectively. Both hosts ran 212 subtests and each passed all 71 HTTP qualification checks. Both rejected their preceding qualification receipt after the extractor changed and accepted the new receipt in the isolated environment. The historical campaign reservations remain closed. [Wheel and receipt digests](multifunctional-web-plane-20261205.json)
