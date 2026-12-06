@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from weir.engines.base import ReaderEngine, WeirEngineError
+from weir.engines.base import FailureClass, ReaderEngine, WeirEngineError
 from weir.engines.ebay_connector import is_ebay_item_url
 from weir.models import DataClass, RequestMode, WebCapture, WebRequest
 
@@ -51,15 +51,42 @@ class BenchRecord:
     title: str | None = None
     final_url: str | None = None
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    reason_code: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.reason_code is None:
+            self.reason_code = self.failure_detail
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
-def _failure_class(exc: Exception) -> str:
-    if isinstance(exc, WeirEngineError):
-        return exc.failure_class.value
-    return "unknown"
+_READER_REASONS = frozenset(FailureClass) | {
+    "api_error", "browser_unqualified", "capture_policy_unsupported", "connector_required",
+    "credentials_not_configured", "deadline", "dedicated_sign_in", "dns_failed",
+    "document_limit", "domain_not_allowed", "engine_retired", "headers_too_large",
+    "invalid_redirect", "invalid_url", "nonpublic_address", "partial_response",
+    "peer_mismatch", "profile_forbids_public_read", "profile_registry_incomplete",
+    "public_anonymous_required", "public_render_unqualified", "redirect_limit",
+    "response_too_large", "retention_conflict", "sensitive_redirect_target",
+    "source_not_allowed", "transfer_failed", "transport_unavailable", "transport_unqualified",
+    "unsupported_item_group", "variation_mismatch",
+}
+
+
+def _failure_fields(exc: Exception) -> tuple[str, str, int | None]:
+    if not isinstance(exc, WeirEngineError):
+        return "unknown", "unknown", None
+    family = exc.failure_class.value
+    status = exc.upstream_status
+    if not isinstance(status, int) or not 100 <= status <= 599:
+        status = None
+    reason = exc.reason_code
+    if isinstance(reason, str) and (
+        reason in _READER_REASONS or (status is not None and reason == f"http_{status}")
+    ):
+        return family, reason, status
+    return family, family, status
 
 
 def load_corpus(path: Path) -> list[BenchTask]:
@@ -82,11 +109,17 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
         return BenchRecord(run_id, task.task_id, task.task_class, public_url, engine.id, None,
                            datetime.now(timezone.utc).isoformat(), 0.0, "skipped",
                            "policy_blocked", "connector_required")
-    inactive = {"oc":"engine_retired","agent-browser-read":"browser_unqualified",
-                "playwright-public":"public_render_unqualified"}
+    inactive = {
+        "oc": "engine_retired",
+        "agent-browser-read": "browser_unqualified",
+        "playwright-public": "public_render_unqualified",
+    }
     if engine.id in inactive:
-        return BenchRecord(run_id, task.task_id, task.task_class, public_url, engine.id, None,
-                           datetime.now(timezone.utc).isoformat(), 0, "skipped", "engine_unavailable", inactive[engine.id])
+        return BenchRecord(
+            run_id, task.task_id, task.task_class, public_url, engine.id, None,
+            datetime.now(timezone.utc).isoformat(), 0, "skipped",
+            failure_class="engine_unavailable", failure_detail=inactive[engine.id],
+        )
     probe = engine.probe()
     request = WebRequest(
         request_id=f"webreq-{uuid.uuid4().hex}",
@@ -103,6 +136,10 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
     started = time.perf_counter()
 
     if not probe.available:
+        safe_details = {
+            "transport_unavailable", "transport_unqualified",
+            "engine_retired", "browser_unqualified",
+        }
         return BenchRecord(
             run_id=run_id,
             task_id=task.task_id,
@@ -114,13 +151,13 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
             latency_seconds=0.0,
             verdict="skipped",
             failure_class="engine_unavailable",
-            failure_detail=probe.detail if probe.detail in {"transport_unavailable", "transport_unqualified",
-                                                            "engine_retired", "browser_unqualified"} else "engine_unavailable",
+            failure_detail=probe.detail if probe.detail in safe_details else "engine_unavailable",
         )
 
     try:
         result = engine.read(request)
     except Exception as exc:  # noqa: BLE001 - every failure must land in a normalized class
+        family, reason, status = _failure_fields(exc)
         return BenchRecord(
             run_id=run_id,
             task_id=task.task_id,
@@ -131,9 +168,9 @@ def run_task(engine: ReaderEngine, task: BenchTask, run_id: str) -> BenchRecord:
             started_at=started_at,
             latency_seconds=round(time.perf_counter() - started, 3),
             verdict="failure",
-            failure_class=_failure_class(exc),
-            failure_detail=getattr(exc, "reason_code", _failure_class(exc)),
-            upstream_status=getattr(exc, "upstream_status", None),
+            failure_class=family,
+            failure_detail=reason,
+            upstream_status=status,
         )
 
     latency = round(time.perf_counter() - started, 3)
@@ -172,14 +209,18 @@ def run_benchmark(
         stopped = False
         for engine in engines:
             if stopped:
-                records.append(BenchRecord(run_id, task.task_id, task.task_class, records[-1].url, engine.id, None,
-                                           datetime.now(timezone.utc).isoformat(), 0, "skipped",
-                                           "policy_blocked", "prior_terminal_outcome"))
+                records.append(BenchRecord(
+                    run_id, task.task_id, task.task_class, records[-1].url, engine.id, None,
+                    datetime.now(timezone.utc).isoformat(), 0, "skipped",
+                    failure_class="policy_blocked", failure_detail="prior_terminal_outcome",
+                ))
                 continue
             record = run_task(engine, task, run_id)
             records.append(record)
-            stopped = record.failure_class in {"access_denied", "auth_required", "rate_limited",
-                                               "challenge", "javascript_required", "inconclusive", "policy_blocked"}
+            stopped = record.failure_class in {
+                "access_denied", "auth_required", "rate_limited", "challenge",
+                "javascript_required", "inconclusive", "policy_blocked",
+            }
 
     out_dir.mkdir(parents=True, exist_ok=True)
     out_path = out_dir / f"{run_id}.jsonl"

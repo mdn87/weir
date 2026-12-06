@@ -267,5 +267,24 @@
   "lightpanda": {
     "qualified_fixture_pairs": 0,
     "verdict": "defer"
+  },
+  "output_contract_followup": {
+    "date_utc": "2026-12-06",
+    "implementation_commit": "d33629a5177183fdf490c672c1ec1976f926a640",
+    "wheel_sha256": "d83ed814f4524b8fa2be4440f51b6be7cd4e191fa37cd4b6df04554159beb780",
+    "windows": {
+      "suite_passed": 487,
+      "suite_skipped": 22,
+      "subtests_passed": 212,
+      "owned_http_checks": 71,
+      "qualification_receipt_sha256": "1a2edaf02c6ebd0e3530d0c9f63189d6bb1f67f9340353eca307bbb808cae23c"
+    },
+    "linux": {
+      "suite_passed": 503,
+      "suite_skipped": 6,
+      "subtests_passed": 212,
+      "owned_http_checks": 71,
+      "qualification_receipt_sha256": "2d7106d35825135e4ec559a8cff85c7f32f10a833cff1d245ab08f6a6e378563"
+    }
   }
 }

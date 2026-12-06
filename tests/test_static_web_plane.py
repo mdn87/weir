@@ -45,6 +45,47 @@ def parse(body, status=200, media="text/html", mode="article_markdown"):
     )
 
 
+def test_markdown_preserves_ordered_list_numbers_and_nesting():
+    content, _ = parse(
+        '<article><ol start="9"><li>First<ul><li>Nested</li></ul></li>'
+        '<li><code>second</code></li></ol></article>'
+    )
+    assert content["markdown"].splitlines() == ["9. First", "   - Nested", "10. `second`"]
+
+
+def test_markdown_preserves_explicit_and_reversed_item_numbers():
+    content, _ = parse(
+        '<article><ol reversed><li>Third</li><li value="7">Seventh</li>'
+        '<li value="invalid">Sixth</li></ol></article>'
+    )
+    assert content["markdown"].splitlines() == ["3. Third", "7) Seventh", "6. Sixth"]
+
+
+def test_markdown_preserves_table_cell_markup_and_row_headings():
+    content, _ = parse(
+        "<article><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody>"
+        '<tr><th scope="row"><a href="/docs">Docs</a></th><td><code>a|b</code></td></tr>'
+        "<tr><td>Command</td><td><code>use `x` now</code></td></tr>"
+        "</tbody></table></article>"
+    )
+    assert content["markdown"].splitlines() == [
+        "| Field | Value |",
+        "| --- | --- |",
+        r"| [Docs](https://fixture.invalid/docs) | `a\|b` |",
+        "| Command | ``use `x` now`` |",
+    ]
+
+
+def test_markdown_keeps_every_data_row_in_a_headerless_table():
+    content, _ = parse(
+        "<article><table><caption>Counts</caption><tr><td>One</td></tr>"
+        "<tr><td>Two</td><td>Extra</td></tr></table></article>"
+    )
+    assert content["markdown"].splitlines() == [
+        "Counts", "", "|  |  |", "| --- | --- |", "| One |", "| Two | Extra |",
+    ]
+
+
 def test_classification_preserves_valid_json_and_served_html():
     assert parse('"<html>literal</html>"', media="application/json")[0]["json"].startswith("<html>")
     content, title = parse(

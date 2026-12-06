@@ -230,3 +230,33 @@ def test_owned_cli_client_and_http_preserve_status(tmp_path, monkeypatch):
         )
     assert calls == [url] * 3
     assert not list(tmp_path.iterdir())
+
+
+def test_benchmark_jsonl_reports_the_reason_and_stops_after_denial(tmp_path):
+    from http import HTTPStatus
+
+    from weir.bench import BenchTask, run_benchmark
+
+    calls = []
+
+    def denied(url, *_):
+        calls.append(url)
+        return http.Response(HTTPStatus.TOO_MANY_REQUESTS, {}, b"private fixture body")
+
+    reader = HtmlConnector(
+        qualification=lambda: ("", {"owned": True}),
+        resolver=lambda *_: "127.0.0.1",
+        transfer=denied,
+    )
+    task = BenchTask("owned", "https://fixture.invalid/article")
+    path, _ = run_benchmark([reader, reader], [task], tmp_path, "owned-benchmark")
+    output = path.read_text(encoding="utf-8")
+    failure, skipped = (json.loads(line) for line in output.splitlines())
+
+    assert calls == [task.url]
+    assert (failure["failure_class"], failure["reason_code"], failure["upstream_status"]) == (
+        "rate_limited", "http_429", 429
+    )
+    assert failure["failure_detail"] == failure["reason_code"]
+    assert (skipped["verdict"], skipped["reason_code"]) == ("skipped", "prior_terminal_outcome")
+    assert "private fixture body" not in output
