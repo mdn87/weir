@@ -204,6 +204,17 @@ for the diagnostic. The manifest covers the replacement binary and its license.
 python scripts/build_windows_runtime.py --browser-proof --browser-node-dir .codex-tmp/browser-node --output .codex-tmp/browser-proof-fixed
 ```
 
+The service worker runs on its own desktop. The supervisor creates a
+`WeirWorker-<random>` desktop in its noninteractive window station. Its protected
+access list admits SYSTEM, the service account and the worker's AppContainer SID.
+The container receives `DESKTOP_READOBJECTS`, `DESKTOP_WRITEOBJECTS` and
+`DESKTOP_CREATEWINDOW` there. On the station it receives exactly `READ_CONTROL` and
+`WINSTA_ACCESSGLOBALATOMS`. Without these rights, USER32 initialization fails with
+`0xc0000142`. Inside the AppContainer, Chromium runs without its own sandbox,
+which cannot start from an AppContainer token. The WEIR AppContainer, Job and account
+firewall block contain the browser instead. The proof record reports
+`chromium_internal_sandbox: false`. [Desktop measurements and review notes](acceptance/windows-browser-desktop-20261210.md)
+
 Use the preparation and deployment procedure above for the candidate. With the
 candidate service stopped, an elevated operator can request one diagnostic through SCM.
 

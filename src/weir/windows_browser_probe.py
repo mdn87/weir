@@ -108,7 +108,10 @@ class ChromiumFieldProbe:
                 )
                 child_stdio_verified = True
             stage = "launch_chromium"
-            browser = driver.chromium.launch(headless=True, chromium_sandbox=True,
+            # Chromium's broker cannot build its own sandbox from an AppContainer token and
+            # stops with 0x80000003 before logging. In the service, the WEIR AppContainer,
+            # Job and account firewall block contain every browser process instead.
+            browser = driver.chromium.launch(headless=True, chromium_sandbox=not self._service_sandbox,
                                              args=["--no-proxy-server"], timeout=10000)
             self._resources.callback(browser.close)
             stage = "read_field"
@@ -130,7 +133,8 @@ class ChromiumFieldProbe:
                     for kind in ("browser", "renderer")}
             if len(pids["browser"]) != 1 or not pids["renderer"]:
                 raise ValueError("missing live browser or renderer")
-            details = {"stage": "field_observed", "field_match": True, "processes": pids}
+            details = {"stage": "field_observed", "field_match": True, "processes": pids,
+                       "chromium_internal_sandbox": not self._service_sandbox}
             if self._service_sandbox:
                 details.update(driver_connected=driver_connected, child_stdio_verified=child_stdio_verified)
             self._result = EngineProbe(self.descriptor.engine, True, browser.version, json.dumps(details))
