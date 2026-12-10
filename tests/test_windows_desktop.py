@@ -16,10 +16,20 @@ TEST_CONTAINER = "Lugos.WeirDesktopTest"
 
 class WorkerDesktopArgumentTests(unittest.TestCase):
     def test_rejects_non_appcontainer_sid_and_non_desktop_rights(self):
+        derived = "S-1-15-2-1-2-3-4-5-6-7"
         for sid, access in (("S-1-5-80-1", WORKER_DESKTOP_ACCESS), ("S-1-15-3-1024", WORKER_DESKTOP_ACCESS),
-                            ("S-1-15-2-1", 0), ("S-1-15-2-1", 0x0200), ("S-1-15-2-1", 0x00040000), ("S-1-15-2-1", True)):
+                            # The package groups would extend the grant to every AppContainer.
+                            ("S-1-15-2-1", WORKER_DESKTOP_ACCESS), ("S-1-15-2-2", WORKER_DESKTOP_ACCESS),
+                            (derived + "-8", WORKER_DESKTOP_ACCESS), (derived, 0), (derived, 0x0200),
+                            (derived, 0x00040000), (derived, True)):
             with self.subTest(sid=sid, access=access), self.assertRaises(ValueError):
                 open_worker_desktop(sid, desktop_access=access)
+
+    def test_private_desktop_requires_an_appcontainer_worker(self):
+        from weir.browser.process_worker import ProcessBrowserWorker
+
+        with self.assertRaisesRegex(ValueError, "private worker desktop"):
+            ProcessBrowserWorker(MagicMock(), windows_private_desktop=True)
 
 
 class ServiceChromiumLaunchTests(unittest.TestCase):

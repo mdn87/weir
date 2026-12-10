@@ -84,7 +84,7 @@ def run_supervisor(config: WindowsDeployment, stop: threading.Event, *, browser_
         factory = functools.partial(factory_type, os.getpid(), [item["path"] for item in config.credentials], ports)
         with ProcessBrowserWorker(factory, resource_limits=WorkerResourceLimits(config.memory_bytes, config.process_count),
                                   containment_verifier=pre_start, windows_appcontainer_sid=config.appcontainer_sid,
-                                  start_timeout_seconds=20) as worker:
+                                  windows_private_desktop=browser_proof, start_timeout_seconds=20) as worker:
             inspector = WindowsHostInspector(config, worker)
             last = None
 

@@ -6,6 +6,7 @@ AppContainer SID as well. No supervisor/token handles are passed into the sandbo
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 
@@ -138,7 +139,9 @@ def open_worker_desktop(sid: str, *, desktop_access: int = WORKER_DESKTOP_ACCESS
     ``desktop_access`` on a new desktop whose protected DACL admits SYSTEM, this process's
     user and that SID. Return the owned desktop handle and its ``station\\desktop`` name.
     """
-    if (type(sid) is not str or not sid.startswith("S-1-15-2-") or type(desktop_access) is not int
+    # A derived AppContainer SID has seven subauthorities; the well-known package groups
+    # (S-1-15-2-1, S-1-15-2-2) would extend the grant to every AppContainer.
+    if (type(sid) is not str or not re.fullmatch(r"S-1-15-2(-\d+){7}", sid) or type(desktop_access) is not int
             or not 0 < desktop_access <= 0x01FF):
         raise ValueError("worker desktop requires an AppContainer SID and desktop-specific rights")
     import ctypes
@@ -188,8 +191,8 @@ def open_worker_desktop(sid: str, *, desktop_access: int = WORKER_DESKTOP_ACCESS
     needed = w.DWORD()
     require(object_name(process_station(), 2, name_buffer, ctypes.sizeof(name_buffer), ctypes.byref(needed)))
     station_name = name_buffer.value
-    # SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION; SET_ACCESS replaces any earlier allow
-    # entry for this SID, so the station grant is exact.
+    # SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION. SET_ACCESS replaces every earlier entry
+    # for this SID (allow or deny) and leaves other SIDs' entries in canonical order.
     station = open_station(station_name, False, 0x00020000 | 0x00040000)
     require(station)
     container = ctypes.c_void_p()
@@ -201,6 +204,9 @@ def open_worker_desktop(sid: str, *, desktop_access: int = WORKER_DESKTOP_ACCESS
         result = get_security(station, 7, 4, None, None, ctypes.byref(current), None, ctypes.byref(descriptor))
         if result:
             raise ctypes.WinError(result)
+        if not current:
+            # A NULL DACL would become one entry for this SID and lock everyone else out.
+            raise PermissionError("window station has a NULL DACL")
         entry = ExplicitAccess(WORKER_WINDOW_STATION_ACCESS, 2, 0, Trustee(None, 0, 0, 0, container))
         result = set_entries(1, ctypes.byref(entry), current, ctypes.byref(updated))
         if result:
@@ -319,8 +325,12 @@ def create_appcontainer_process(argv: list[str], sid: str, handles: tuple[int, .
         delete(attributes)
 
 
-def sandbox_process_type(sid: str):
-    """Use multiprocessing's lifecycle with a restricted Win32 creation path and private desktop."""
+def sandbox_process_type(sid: str, *, private_desktop: bool = False):
+    """Use multiprocessing's lifecycle with a restricted Win32 creation path.
+
+    With ``private_desktop``, the worker starts on its own desktop (see open_worker_desktop);
+    otherwise it inherits the supervisor's desktop and gains no window station rights.
+    """
     import _winapi
     import msvcrt
     from multiprocessing import connection, context, spawn, util
@@ -345,9 +355,12 @@ def sandbox_process_type(sid: str):
             self.pid = self.returncode = self._handle = None
             try:
                 with open(write_fd, "wb", closefd=True) as to_child:
-                    # The worker and every descendant share one private desktop that only
-                    # this AppContainer can use; the supervisor's own desktop is never granted.
-                    desktop_handle, desktop_name = open_worker_desktop(sid)
+                    # The worker and the descendants it starts normally share one private
+                    # desktop that only this AppContainer can use; the supervisor's own
+                    # desktop gains no entry.
+                    desktop_name = None
+                    if private_desktop:
+                        desktop_handle, desktop_name = open_worker_desktop(sid)
                     diagnostic_handle = _winapi.DuplicateHandle(
                         _winapi.GetCurrentProcess(), process_obj._args[0].fileno(),
                         _winapi.GetCurrentProcess(), 0, True, _winapi.DUPLICATE_SAME_ACCESS,
@@ -404,14 +417,15 @@ def sandbox_process_type(sid: str):
     return SandboxProcess
 
 
-def _close_worker_handles(process_handle: int, desktop_handle: int) -> None:
+def _close_worker_handles(process_handle: int, desktop_handle: int | None) -> None:
     import _winapi
 
     try:
         _winapi.CloseHandle(process_handle)
     finally:
         # Threads already attached keep the desktop alive until the worker tree exits.
-        close_worker_desktop(desktop_handle)
+        if desktop_handle is not None:
+            close_worker_desktop(desktop_handle)
 
 
 def _restore_process(state):
