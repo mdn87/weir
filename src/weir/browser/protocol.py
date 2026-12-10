@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import threading
 import time
 from collections import OrderedDict
@@ -13,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Protocol
 
 from weir.browser.models import ObservedElement
+from weir.contract import canonical_digest as canonical_digest
 from weir.engines.base import EngineProbe, FailureClass, WeirEngineError
 from weir.models import DataClass
 
@@ -48,17 +47,6 @@ class StaleWorkerCommand(WorkerProtocolError):
 
 class WorkerIdempotencyConflict(WorkerProtocolError):
     default_failure_class = FailureClass.IDEMPOTENCY_CONFLICT
-
-
-def canonical_digest(value: Any) -> str:
-    payload = json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    ).encode("utf-8")
-    return "sha256:" + hashlib.sha256(payload).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)

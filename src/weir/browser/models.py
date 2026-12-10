@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import hashlib
-import json
 import math
 import re
 from dataclasses import asdict, dataclass, field
@@ -10,6 +8,7 @@ from enum import StrEnum
 from typing import Any
 from urllib.parse import urlsplit
 
+from weir.contract import canonical_digest
 from weir.models import DOMAIN_NAME_PATTERN, DataClass
 
 BROWSER_CONTRACT_VERSION = "0.2"
@@ -124,14 +123,7 @@ def _is_json_value(value: Any) -> bool:
 def _content_hash(value: Any) -> str:
     if not _is_json_value(value):
         raise ValueError("content hashing requires a JSON-compatible value")
-    canonical = json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
-    return "sha256:" + hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    return canonical_digest(value)
 
 
 @dataclass(frozen=True, slots=True)
