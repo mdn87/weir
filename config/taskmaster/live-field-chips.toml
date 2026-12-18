@@ -1,0 +1,51 @@
+# WEIR chip list for the existing Taskmaster trail weir/workspace.
+# The Dias board owns stages and prerequisites. These rows grant no execution rights.
+
+# 106  Prove a spent field grant stays spent after recovery
+[[chips]]
+project_id = "weir"
+chip_id = "weir:verify-field-grant-recovery"
+namespace = "weir"
+objective = "workspace"
+
+# 107  Choose the signer for live field approvals
+[[chips]]
+project_id = "weir"
+chip_id = "weir:designate-live-field-signer"
+namespace = "weir"
+objective = "workspace"
+
+# 108  Connect owner passkey approval to the live test field
+[[chips]]
+project_id = "weir"
+chip_id = "weir:commission-live-field-approval"
+namespace = "weir"
+objective = "workspace"
+
+# 109  Obtain owner passkey approval to enroll the exact field
+[[chips]]
+project_id = "weir"
+chip_id = "weir:enroll-live-field"
+namespace = "weir"
+objective = "workspace"
+
+# 110  Verify the unsaved browser field canary
+[[chips]]
+project_id = "weir"
+chip_id = "weir:verify-production-action-canary"
+namespace = "weir"
+objective = "workspace"
+
+# 112  Review the policy for a saved website change
+[[chips]]
+project_id = "weir"
+chip_id = "weir:review-saved-effect-policy"
+namespace = "weir"
+objective = "workspace"
+
+# 120  Complete and verify a useful website change
+[[chips]]
+project_id = "weir"
+chip_id = "weir:deliver-verified-site-change"
+namespace = "weir"
+objective = "workspace"

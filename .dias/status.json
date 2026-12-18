@@ -8,13 +8,13 @@
   "milestonePhase": "operational-proof",
   "portfolioGroup": "acquisition",
   "displayPriority": 50,
-  "assessedAt": "2026-12-18T02:53:49.886Z",
+  "assessedAt": "2026-12-18T03:17:42.363Z",
   "confidence": "authoritative",
   "currentMilestone": "The public Linux read and private temporary fill passed. The Linux caller credential is installed. Windows verified the offline field, browser isolation and shutdown.",
-  "remainingSummary": "Designate the live field signer, verify independent grant recovery and collect two owner passkey decisions before testing a saved website edit.",
-  "nextChipId": "weir:commission-live-field-approval",
+  "remainingSummary": "Prove grant recovery and choose a live signer. Obtain separate passkey decisions for enrollment and one temporary fill. A saved edit needs its own target, review and approval.",
+  "nextChipId": "weir:verify-field-grant-recovery",
   "source": {
-    "label": "Operator release, saved change review and 4070pc browser trials",
+    "label": "WEIR live field handoff and service verification",
     "updatedAt": "2026-12-18"
   }
 }
