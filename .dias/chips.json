@@ -613,7 +613,7 @@
       "projectId": "weir",
       "title": "Prove browser isolation in the Windows service",
       "summary": "Prove the selected browser starts inside the service sandbox and shuts down with its descendants; review any new capabilities before use.",
-      "stage": "active",
+      "stage": "done",
       "sequence": 90,
       "prereqs": [
         "weir:review-production-effect-policy",
@@ -626,7 +626,7 @@
       "aheadOfPrereqs": null,
       "timestamps": {
         "createdAt": "2026-10-27T02:53:26.430Z",
-        "updatedAt": "2026-12-18T02:33:22.319Z"
+        "updatedAt": "2026-12-18T02:53:49.886Z"
       },
       "evidence": [
         {
@@ -724,6 +724,12 @@
           "at": "2026-12-18T02:33:22.319Z",
           "kind": "note",
           "message": "At deployment depth Node failed at 286 characters. At 235, the offline field matched. Build cc0470c7 needs a new approved service run for isolation and shutdown."
+        },
+        {
+          "entryId": "ev:win-service-browser-passed-20261218",
+          "at": "2026-12-18T02:53:49.886Z",
+          "kind": "stage-change",
+          "message": "Session 0 matched the offline field. All six processes passed isolation checks and exited. All four faults denied work. Restored 0.4.0. See windows-browser-service-20261218.json."
         }
       ]
     },

@@ -1,6 +1,8 @@
 # Windows production controls (Batch 7P)
 
-Status: independent native host acceptance passed on 2026-10-26. No production website actions are authorized by
+The host passed native acceptance on 2026-10-26. The [offline Chromium diagnostic](acceptance/windows-browser-desktop-20261210.md#session-0-result-with-the-shorter-path)
+passed in Session 0 on 2026-12-17 local time. The trial restored version 0.4.0,
+manual startup and stopped state. No production website actions are authorized by
 this deployment. The target is the inventoried Windows 11 workstation `4070pc`
 (Windows computer name `MATT`). The Linux task board reader uses a separate systemd
 service and host verification. [Linux report controls](production-admission.md)
@@ -18,8 +20,8 @@ loads a browser profile, or enables external effects.
 
 The service runs in noninteractive Session 0. Its kernel-only denial probe does not
 import the supervisor's SCM entrypoint or `ctypes`, whose DLL initialization failed
-in this AppContainer during native acceptance. GUI/browser compatibility is not
-claimed by this probe and remains part of a future browser/effect deployment.
+in this AppContainer during native acceptance. The separate Chromium diagnostic
+checks browser compatibility on a fixed offline page.
 
 The service uses the existing Windows Service Control Manager, not a new scheduler.
 The account has no administrator membership. Its executable/configuration and caller
@@ -150,10 +152,10 @@ zero-capability AppContainer probes could not read caller credentials, obtain an
 the four tested supervisor modification rights, or deliver packets to four reachable
 IPv4/IPv6 TCP/UDP endpoints. Named Job Object readback confirmed 512 MiB and eight
 processes. Acceptance took about seven minutes including staging and deliberately
-consumed one of the two configured crash restarts. The service remains running with
-manual startup and no action endpoint.
+consumed one of the two configured crash restarts. The October test left the
+service running with manual startup and no action endpoint.
 
-The sealed runtime manifest SHA-256 is
+The October runtime manifest SHA-256 was
 `1c8c3d1147c5b2ce1e4439971ccccc8b58a2540f26c12ca8409c9823ec1883b4`.
 The full Windows suite ran 368 tests with four platform skips; packaged CLI checks and
 both GitHub CI jobs passed. [Review and recovery details](acceptance/batch7p-windows-review-20261026.md)

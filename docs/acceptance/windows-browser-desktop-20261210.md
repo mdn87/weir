@@ -1,6 +1,8 @@
 # Windows worker desktop and browser sandbox on 4070pc
 
-On December 10, desktop reproductions explained two Windows browser failures. The service worker could not initialize `USER32.dll` because its AppContainer SID had no access to the service's window station and desktop. Separately, Chromium stops during startup when its own sandbox is enabled inside an AppContainer. The candidate gives the browser proof worker a private desktop and runs Chromium without its internal sandbox, inside the existing WEIR AppContainer and Job. The December 17 service trial reached the driver but failed at browser launch.
+The [final Session 0 trial](#session-0-result-with-the-shorter-path) passed on 4070pc on December 17, 2026 local time. Chromium read the fixed offline field. All six processes ran inside the expected Windows controls and exited when the service stopped.
+
+On December 10, desktop reproductions explained two Windows browser failures. The service worker could not initialize `USER32.dll` because its AppContainer SID had no access to the service's window station and desktop. Separately, Chromium stops during startup when its own sandbox is enabled inside an AppContainer. The candidate gives the browser proof worker a private desktop and runs Chromium without its internal sandbox, inside the existing WEIR AppContainer and Job. The first completed December 17 service trial reached the driver but failed at browser launch.
 
 ## Loader failure
 
@@ -71,6 +73,12 @@ The rebuilt package (manifest `cc0470c707276fa7c29712a93b68c51552603f748e0ae730d
 
 On this logon Windows reopened a station with an existing All Application Packages grant of `0x20327`. The live test checked the exact individual entries and confirmed that even a zero-right entry let USER32 start on that station. Removing either desktop object right still produced `0xc0000142`. The tests leave the shared group grant alone. On stations without that grant the negative station cases still require the loader failure.
 
-## Remaining
+## Session 0 result with the shorter path
 
-One separately approved Session 0 run of the shorter layout is needed to verify the field read, independently inspect each live worker and browser process (AppContainer, integrity, capabilities and Job membership), and confirm they exit on service stop. Linux keeps Chromium's own sandbox, which its witness requires.
+The [recorded service test](windows-browser-service-20261218.json) ran from 02:46:31 to 02:53:49 UTC on December 18. The 3,756 files matched manifest `cc0470c7…` from commit `7f31489`. The host passed independent checks before and after the four induced denials. Each denial recorded zero worker operations. When the supervisor was terminated, the worker and its child exited. Windows started a new supervisor and worker.
+
+Chromium 159.0.8154.6 matched the fixed field in Session 0 with JavaScript disabled. The four network controls passed, no packets arrived, and the action endpoint stayed disabled. Independent inspection covered the Python worker, Node and four Chromium processes, including the browser and renderer. All six ran from the packaged release under the service identity, in the expected AppContainer at low integrity with no capabilities. Their Windows Job limited the group to 512 MiB and eight processes, with termination on close and no breakaway.
+
+All six process handles signalled exit on service stop. The elevated check found no remaining release processes and verified the previous service identity, executable, configuration, manifest, credential permissions and outbound firewall block. The service returned to 0.4.0 with manual startup and stopped state. Both December 17 trials used a deliberate supervisor crash. Restoration does not reset the Service Control Manager's 24-hour recovery counter.
+
+This result covers the fixed offline page. Chromium's internal sandbox was off inside the outer Windows controls. Untrusted content and production observers still require separate review. Linux keeps Chromium's own sandbox.

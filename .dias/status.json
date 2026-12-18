@@ -8,10 +8,10 @@
   "milestonePhase": "operational-proof",
   "portfolioGroup": "acquisition",
   "displayPriority": 50,
-  "assessedAt": "2026-12-18T02:33:22.319Z",
+  "assessedAt": "2026-12-18T02:53:49.886Z",
   "confidence": "authoritative",
-  "currentMilestone": "The public test field passed a Linux browser read. Fade verified the temporary fill on a private copy. The Linux caller credential is installed.",
-  "remainingSummary": "Designate the signer, verify grant recovery and collect two owner passkey decisions for a saved edit. The shorter Chromium path needs an approved Windows service test.",
+  "currentMilestone": "The public Linux read and private temporary fill passed. The Linux caller credential is installed. Windows verified the offline field, browser isolation and shutdown.",
+  "remainingSummary": "Designate the live field signer, verify independent grant recovery and collect two owner passkey decisions before testing a saved website edit.",
   "nextChipId": "weir:commission-live-field-approval",
   "source": {
     "label": "Operator release, saved change review and 4070pc browser trials",
