@@ -1,0 +1,70 @@
+{
+  "host": "4070pc",
+  "started_at": "2026-12-18T02:46:31.4583313Z",
+  "finished_at": "2026-12-18T02:53:49.8862957Z",
+  "source_revision": "7f31489115fd4a3ca92b115a7ade0e547d794464",
+  "manifest_sha256": "cc0470c707276fa7c29712a93b68c51552603f748e0ae730db99fcbe884ab5ea",
+  "runtime_files": 3756,
+  "wheel_sha256": "6bb95d30fc64a82f509d2fdcb5d30f49410a3af83dd5b7dfeca0549b0e595b23",
+  "service": "WeirAdmission",
+  "session_id": 0,
+  "host_acceptance": "passed",
+  "worker_operations_while_denied": {
+    "disabled_firewall": 0,
+    "narrowed_firewall": 0,
+    "inaccessible_credential": 0,
+    "writable_runtime_fixture": 0
+  },
+  "parent_death": {
+    "worker_and_descendant_dead": true
+  },
+  "restart": {
+    "new_supervisor_instance": true,
+    "old_binding_differs": true,
+    "new_worker_instance": true
+  },
+  "offline_field": {
+    "stage": "field_observed",
+    "field_match": true,
+    "driver_connected": true,
+    "child_stdio_verified": true,
+    "chromium_internal_sandbox": false,
+    "browser_version": "159.0.8154.6",
+    "positive_controls": 4,
+    "delivered_packets": 0,
+    "action_endpoint_enabled": false
+  },
+  "independent_readback": {
+    "images": {
+      "chrome-headless-shell.exe": 4,
+      "node.exe": 1,
+      "python.exe": 1
+    },
+    "browser_count": 1,
+    "renderer_count": 1,
+    "packaged_under_service_account": 6,
+    "expected_appcontainer": 6,
+    "low_integrity_without_capabilities": 6,
+    "job_members": 6,
+    "job_limits": {
+      "memory_bytes": 536870912,
+      "process_count": 8
+    },
+    "exited_on_stop": 6,
+    "remaining_release_processes": 0
+  },
+  "restored": {
+    "manifest_sha256": "c8325972b151dee7849150d5275be3ea0b2ad1548fdad95ae97c6e3fecc2df2e",
+    "version": "0.4.0",
+    "configuration_matches": true,
+    "credential_permissions_match": true,
+    "outbound_block_verified": true,
+    "start_mode": "Manual",
+    "state": "stopped"
+  },
+  "local_evidence_sha256": {
+    "trial.json": "cdc867498e7abc8388fd63f2d047d1a0724cd0674acc35f36dbd992dfa5cb8cf",
+    "host-acceptance.json": "741bbd3bb9a7d3587fddb9799ee2f4dcd0429eef8e8b39e4c8df8a89e97572b6",
+    "chromium-proof.json": "1d2445345753780f02ea73b501deddcae693029a3707872bf09c1d1b0cf15368"
+  }
+}

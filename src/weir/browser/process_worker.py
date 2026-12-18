@@ -200,6 +200,7 @@ class ProcessBrowserWorker(AbstractContextManager["ProcessBrowserWorker"]):
         resource_limits: WorkerResourceLimits | None = None,
         containment_verifier: ContainmentVerifier | None = None,
         windows_appcontainer_sid: str | None = None,
+        windows_private_desktop: bool = False,
     ) -> None:
         for name, value in (
             ("start_timeout_seconds", start_timeout_seconds),
@@ -222,7 +223,10 @@ class ProcessBrowserWorker(AbstractContextManager["ProcessBrowserWorker"]):
             if os.name != "nt" or resource_limits is None or containment_verifier is None:
                 raise ValueError("AppContainer workers require Windows, resource limits, and a pre-start verifier")
             from weir.browser.windows_sandbox import sandbox_process_type
-            process_type = sandbox_process_type(windows_appcontainer_sid)
+            # Only a worker that loads USER32 (the browser) receives desktop rights.
+            process_type = sandbox_process_type(windows_appcontainer_sid, private_desktop=windows_private_desktop is True)
+        elif windows_private_desktop:
+            raise ValueError("a private worker desktop requires an AppContainer worker")
         else:
             process_type = None
         for name, value in (

@@ -6,7 +6,9 @@ from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
+import sys
 import time
 from uuid import uuid4
 
@@ -66,6 +68,27 @@ def _driver_startup_check(node: Path) -> dict:
     return checks
 
 
+def _launch_failure(exc: Exception) -> str:
+    """Classify Playwright diagnostics without returning any part of the message."""
+    message = str(exc)
+    if "mkdtemp " in message:
+        if "EACCES:" in message or "EPERM:" in message:
+            return "temp_access_denied"
+        return "temp_unavailable"
+    if "executable doesn't exist" in message.lower():
+        return "executable_missing"
+    if "spawn " in message:
+        if "ENOENT" in message:
+            return "spawn_not_found"
+        if "EACCES" in message or "EPERM" in message:
+            return "spawn_access_denied"
+    exited = re.search(r"<process did exit: exitCode=(-?\d{1,10}),", message)
+    if exited:
+        code = int(exited.group(1)) & 0xffffffff
+        return {0xc0000142: "loader_init_failed", 0x80000003: "breakpoint"}.get(code, "process_exited")
+    return "unknown"
+
+
 class ChromiumFieldProbe:
     """Keep the fixed page alive for independent process inspection until shutdown."""
 
@@ -86,8 +109,8 @@ class ChromiumFieldProbe:
             import playwright
             from playwright.sync_api import sync_playwright
 
-            # The matching headless shell is installed inside the hashed runtime.
-            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = "0"
+            # Keep the sealed browser below Node's path limit after service installation.
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(Path(sys.executable).parent / "browsers")
             node = Path(playwright.__file__).parent / "driver" / "node.exe"
             os.environ["PLAYWRIGHT_NODEJS_PATH"] = str(node)
             if self._service_sandbox:
@@ -108,7 +131,10 @@ class ChromiumFieldProbe:
                 )
                 child_stdio_verified = True
             stage = "launch_chromium"
-            browser = driver.chromium.launch(headless=True, chromium_sandbox=True,
+            # Chromium's broker cannot build its own sandbox from an AppContainer token and
+            # stops with 0x80000003 before logging. In the service, the WEIR AppContainer,
+            # Job and account firewall block contain every browser process instead.
+            browser = driver.chromium.launch(headless=True, chromium_sandbox=not self._service_sandbox,
                                              args=["--no-proxy-server"], timeout=10000)
             self._resources.callback(browser.close)
             stage = "read_field"
@@ -130,7 +156,8 @@ class ChromiumFieldProbe:
                     for kind in ("browser", "renderer")}
             if len(pids["browser"]) != 1 or not pids["renderer"]:
                 raise ValueError("missing live browser or renderer")
-            details = {"stage": "field_observed", "field_match": True, "processes": pids}
+            details = {"stage": "field_observed", "field_match": True, "processes": pids,
+                       "chromium_internal_sandbox": not self._service_sandbox}
             if self._service_sandbox:
                 details.update(driver_connected=driver_connected, child_stdio_verified=child_stdio_verified)
             self._result = EngineProbe(self.descriptor.engine, True, browser.version, json.dumps(details))
@@ -143,6 +170,8 @@ class ChromiumFieldProbe:
                 if stage == "start_driver":
                     details["driver_pipe_closed"] = str(exc) == "Connection closed while reading from the driver"
                     details["startup_check"] = _driver_startup_check(node)
+                elif stage == "launch_chromium":
+                    details["launch_failure"] = _launch_failure(exc)
             trace = exc.__traceback__
             while trace:
                 frame = trace.tb_frame

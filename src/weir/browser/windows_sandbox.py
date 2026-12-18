@@ -6,6 +6,7 @@ AppContainer SID as well. No supervisor/token handles are passed into the sandbo
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 
@@ -122,7 +123,130 @@ def appcontainer_sid(name: str) -> str:
         advapi.FreeSid(pointer)
 
 
-def create_appcontainer_process(argv: list[str], sid: str, handles: tuple[int, ...] = (), *, cwd: str | None = None) -> tuple[int, int]:
+# USER32 initialization in an AppContainer process needs READ_CONTROL and
+# WINSTA_ACCESSGLOBALATOMS on its window station and DESKTOP_READOBJECTS |
+# DESKTOP_WRITEOBJECTS on its desktop. Without any one of them the loader exits with
+# STATUS_DLL_INIT_FAILED (0xc0000142) before the program runs. Chromium's message
+# pump also needs DESKTOP_CREATEWINDOW for message-only windows.
+WORKER_WINDOW_STATION_ACCESS = 0x00020000 | 0x0020
+WORKER_DESKTOP_ACCESS = 0x0001 | 0x0002 | 0x0080
+
+
+def open_worker_desktop(sid: str, *, desktop_access: int = WORKER_DESKTOP_ACCESS) -> tuple[int, str]:
+    """Create a private desktop for one AppContainer worker in this process's window station.
+
+    Sets the AppContainer SID's window station entry to exactly WORKER_WINDOW_STATION_ACCESS and grants only
+    ``desktop_access`` on a new desktop whose protected DACL admits SYSTEM, this process's
+    user and that SID. Return the owned desktop handle and its ``station\\desktop`` name.
+    """
+    # A derived AppContainer SID has seven subauthorities; the well-known package groups
+    # (S-1-15-2-1, S-1-15-2-2) would extend the grant to every AppContainer.
+    if (type(sid) is not str or not re.fullmatch(r"S-1-15-2(-\d+){7}", sid) or type(desktop_access) is not int
+            or not 0 < desktop_access <= 0x01FF):
+        raise ValueError("worker desktop requires an AppContainer SID and desktop-specific rights")
+    import ctypes
+    from ctypes import wintypes as w
+    from uuid import uuid4
+
+    from weir.browser.windows_process import inspect_process
+
+    class Trustee(ctypes.Structure):
+        _fields_ = [("multiple", ctypes.c_void_p), ("operation", w.DWORD), ("form", w.DWORD),
+                    ("kind", w.DWORD), ("name", ctypes.c_void_p)]
+
+    class ExplicitAccess(ctypes.Structure):
+        _fields_ = [("permissions", w.DWORD), ("mode", w.DWORD), ("inheritance", w.DWORD), ("trustee", Trustee)]
+
+    class SecurityAttributes(ctypes.Structure):
+        _fields_ = [("length", w.DWORD), ("descriptor", ctypes.c_void_p), ("inherit", w.BOOL)]
+
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    def bind(dll, name, args, result):
+        method = getattr(dll, name)
+        method.argtypes, method.restype = args, result
+        return method
+
+    process_station = bind(user32, "GetProcessWindowStation", [], w.HANDLE)
+    object_name = bind(user32, "GetUserObjectInformationW", [w.HANDLE, ctypes.c_int, ctypes.c_void_p, w.DWORD, ctypes.POINTER(w.DWORD)], w.BOOL)
+    open_station = bind(user32, "OpenWindowStationW", [w.LPCWSTR, w.BOOL, w.DWORD], w.HANDLE)
+    close_station = bind(user32, "CloseWindowStation", [w.HANDLE], w.BOOL)
+    create_desktop = bind(user32, "CreateDesktopW", [w.LPCWSTR, w.LPCWSTR, ctypes.c_void_p, w.DWORD, w.DWORD, ctypes.POINTER(SecurityAttributes)], w.HANDLE)
+    get_security = bind(advapi, "GetSecurityInfo", [w.HANDLE, ctypes.c_int, w.DWORD, ctypes.c_void_p, ctypes.c_void_p,
+                                                     ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], w.DWORD)
+    set_security = bind(advapi, "SetSecurityInfo", [w.HANDLE, ctypes.c_int, w.DWORD, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p], w.DWORD)
+    set_entries = bind(advapi, "SetEntriesInAclW", [w.ULONG, ctypes.POINTER(ExplicitAccess), ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)], w.DWORD)
+    string_sid = bind(advapi, "ConvertStringSidToSidW", [w.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)], w.BOOL)
+    string_descriptor = bind(advapi, "ConvertStringSecurityDescriptorToSecurityDescriptorW",
+                             [w.LPCWSTR, w.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p], w.BOOL)
+    free = bind(kernel, "LocalFree", [ctypes.c_void_p], ctypes.c_void_p)
+
+    def require(ok):
+        if not ok:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    name_buffer = ctypes.create_unicode_buffer(256)
+    needed = w.DWORD()
+    require(object_name(process_station(), 2, name_buffer, ctypes.sizeof(name_buffer), ctypes.byref(needed)))
+    station_name = name_buffer.value
+    # SE_WINDOW_OBJECT, DACL_SECURITY_INFORMATION. SET_ACCESS replaces every earlier entry
+    # for this SID (allow or deny) and leaves other SIDs' entries in canonical order.
+    station = open_station(station_name, False, 0x00020000 | 0x00040000)
+    require(station)
+    container = ctypes.c_void_p()
+    descriptor = ctypes.c_void_p()
+    updated = ctypes.c_void_p()
+    try:
+        require(string_sid(sid, ctypes.byref(container)))
+        current = ctypes.c_void_p()
+        result = get_security(station, 7, 4, None, None, ctypes.byref(current), None, ctypes.byref(descriptor))
+        if result:
+            raise ctypes.WinError(result)
+        if not current:
+            # A NULL DACL would become one entry for this SID and lock everyone else out.
+            raise PermissionError("window station has a NULL DACL")
+        entry = ExplicitAccess(WORKER_WINDOW_STATION_ACCESS, 2, 0, Trustee(None, 0, 0, 0, container))
+        result = set_entries(1, ctypes.byref(entry), current, ctypes.byref(updated))
+        if result:
+            raise ctypes.WinError(result)
+        result = set_security(station, 7, 4, None, None, updated, None)
+        if result:
+            raise ctypes.WinError(result)
+    finally:
+        for pointer in (updated, descriptor, container):
+            if pointer:
+                free(pointer)
+        close_station(station)
+
+    owner = inspect_process(os.getpid())["sid"]
+    text = f"D:P(A;;0xf01ff;;;SY)(A;;0xf01ff;;;{owner})(A;;0x{desktop_access:x};;;{sid})"
+    security = ctypes.c_void_p()
+    require(string_descriptor(text, 1, ctypes.byref(security), None))
+    try:
+        attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), security, False)
+        desktop_name = "WeirWorker-" + uuid4().hex
+        # Creation fails with ERROR_NOT_ENOUGH_MEMORY unless the creator requests
+        # DESKTOP_CREATEWINDOW. Otherwise the handle is only for readback and lifetime.
+        handle = create_desktop(desktop_name, None, None, 0, 0x00020000 | 0x0002, ctypes.byref(attributes))
+        require(handle)
+    finally:
+        free(security)
+    return int(handle), station_name + "\\" + desktop_name
+
+
+def close_worker_desktop(handle: int) -> None:
+    import ctypes
+    from ctypes import wintypes as w
+
+    close = ctypes.WinDLL("user32", use_last_error=True).CloseDesktop
+    close.argtypes, close.restype = [w.HANDLE], w.BOOL
+    close(handle)
+
+
+def create_appcontainer_process(argv: list[str], sid: str, handles: tuple[int, ...] = (), *, cwd: str | None = None,
+                                desktop: str | None = None) -> tuple[int, int]:
     """Return an owned process handle and PID; caller must close the handle."""
     import ctypes
     from ctypes import wintypes as w
@@ -178,6 +302,7 @@ def create_appcontainer_process(argv: list[str], sid: str, handles: tuple[int, .
             require(update(attributes, 0, 0x00020002, inherited, ctypes.sizeof(inherited), None, None))
         startup = ExtendedStartup()
         startup.info.cb, startup.attributes = ctypes.sizeof(startup), ctypes.cast(attributes, ctypes.c_void_p)
+        startup.info.desktop = desktop
         info = ProcessInfo()
         command = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
         # No application environment, user-site paths, or proxy configuration enters
@@ -200,8 +325,12 @@ def create_appcontainer_process(argv: list[str], sid: str, handles: tuple[int, .
         delete(attributes)
 
 
-def sandbox_process_type(sid: str):
-    """Use multiprocessing's lifecycle with a restricted Win32 creation path."""
+def sandbox_process_type(sid: str, *, private_desktop: bool = False):
+    """Use multiprocessing's lifecycle with a restricted Win32 creation path.
+
+    With ``private_desktop``, the worker starts on its own desktop (see open_worker_desktop);
+    otherwise it inherits the supervisor's desktop and gains no window station rights.
+    """
     import _winapi
     import msvcrt
     from multiprocessing import connection, context, spawn, util
@@ -221,10 +350,17 @@ def sandbox_process_type(sid: str):
             os.set_handle_inheritable(read_handle, True)
             # The diagnostic handle references only the existing child RPC pipe.
             diagnostic_handle = None
+            desktop_handle = None
             write_fd = msvcrt.open_osfhandle(write_handle, 0)
             self.pid = self.returncode = self._handle = None
             try:
                 with open(write_fd, "wb", closefd=True) as to_child:
+                    # The worker and the descendants it starts normally share one private
+                    # desktop that only this AppContainer can use; the supervisor's own
+                    # desktop gains no entry.
+                    desktop_name = None
+                    if private_desktop:
+                        desktop_handle, desktop_name = open_worker_desktop(sid)
                     diagnostic_handle = _winapi.DuplicateHandle(
                         _winapi.GetCurrentProcess(), process_obj._args[0].fileno(),
                         _winapi.GetCurrentProcess(), 0, True, _winapi.DUPLICATE_SAME_ACCESS,
@@ -234,9 +370,12 @@ def sandbox_process_type(sid: str):
                         "from weir.browser.windows_sandbox import sandbox_spawn_main;"
                         f"sandbox_spawn_main(pipe_handle={read_handle}, diagnostic_handle={diagnostic_handle})"
                     )
-                    self._handle, self.pid = create_appcontainer_process(argv, sid, (read_handle, diagnostic_handle))
+                    self._handle, self.pid = create_appcontainer_process(argv, sid, (read_handle, diagnostic_handle),
+                                                                         desktop=desktop_name)
                     self.sentinel = self._handle
-                    self.finalizer = util.Finalize(self, _winapi.CloseHandle, (self._handle,))
+                    self.desktop = desktop_name
+                    self.finalizer = util.Finalize(self, _close_worker_handles, (self._handle, desktop_handle))
+                    desktop_handle = None
 
                     def reduce_pipe(pipe):
                         access = (_winapi.FILE_GENERIC_READ if pipe.readable else 0) | (_winapi.FILE_GENERIC_WRITE if pipe.writable else 0)
@@ -264,6 +403,8 @@ def sandbox_process_type(sid: str):
                 _winapi.CloseHandle(read_handle)
                 if diagnostic_handle is not None:
                     _winapi.CloseHandle(diagnostic_handle)
+                if desktop_handle is not None:
+                    close_worker_desktop(desktop_handle)
 
     class SandboxProcess(context.SpawnProcess):
         @staticmethod
@@ -274,6 +415,17 @@ def sandbox_process_type(sid: str):
     # keep only its constructor's _Popen override on the parent-side type.
     SandboxProcess.__reduce__ = lambda self: (_restore_process, (self.__dict__,))
     return SandboxProcess
+
+
+def _close_worker_handles(process_handle: int, desktop_handle: int | None) -> None:
+    import _winapi
+
+    try:
+        _winapi.CloseHandle(process_handle)
+    finally:
+        # Threads already attached keep the desktop alive until the worker tree exits.
+        if desktop_handle is not None:
+            close_worker_desktop(desktop_handle)
 
 
 def _restore_process(state):

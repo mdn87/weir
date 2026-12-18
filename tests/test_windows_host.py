@@ -133,9 +133,24 @@ class WindowsHostTests(unittest.TestCase):
             status = stubs.enter_context(mock.patch.object(service, "_write_status"))
             service.run_supervisor(deployment(), threading.Event(), browser_proof=True)
             worker.probe.assert_called_once_with()
+            self.assertIs(transport.call_args.kwargs["windows_private_desktop"], True)
             diagnostic = [c.args[1] for c in status.call_args_list if c.kwargs.get("browser_proof")]
             self.assertEqual(len(diagnostic), 1)
             self.assertEqual(diagnostic[0]["state"], "denied")
+
+    def test_default_admission_worker_gets_no_desktop_rights(self):
+        from weir import windows_service as service
+
+        with ExitStack() as stubs:
+            for name in ("read_host_snapshot", "validate_host_snapshot", "ensure_appcontainer_profile",
+                         "WindowsHostInspector", "ProductionAdmission", "_write_status"):
+                stubs.enter_context(mock.patch.object(service, name))
+            transport = stubs.enter_context(mock.patch.object(service, "ProcessBrowserWorker"))
+            stubs.enter_context(mock.patch.object(service, "positive_control_listeners", return_value=nullcontext(({}, []))))
+            stopped = threading.Event()
+            stopped.set()
+            service.run_supervisor(deployment(), stopped)
+            self.assertIs(transport.call_args.kwargs["windows_private_desktop"], False)
 
     def test_supervisor_probe_rejects_any_individually_granted_right(self):
         from weir.windows_probe import _supervisor_access_denied

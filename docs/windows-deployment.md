@@ -1,6 +1,8 @@
 # Windows production controls (Batch 7P)
 
-Status: independent native host acceptance passed on 2026-10-26. No production website actions are authorized by
+The host passed native acceptance on 2026-10-26. The [offline Chromium diagnostic](acceptance/windows-browser-desktop-20261210.md#session-0-result-with-the-shorter-path)
+passed in Session 0 on 2026-12-17 local time. The trial restored version 0.4.0,
+manual startup and stopped state. No production website actions are authorized by
 this deployment. The target is the inventoried Windows 11 workstation `4070pc`
 (Windows computer name `MATT`). The Linux task board reader uses a separate systemd
 service and host verification. [Linux report controls](production-admission.md)
@@ -18,8 +20,8 @@ loads a browser profile, or enables external effects.
 
 The service runs in noninteractive Session 0. Its kernel-only denial probe does not
 import the supervisor's SCM entrypoint or `ctypes`, whose DLL initialization failed
-in this AppContainer during native acceptance. GUI/browser compatibility is not
-claimed by this probe and remains part of a future browser/effect deployment.
+in this AppContainer during native acceptance. The separate Chromium diagnostic
+checks browser compatibility on a fixed offline page.
 
 The service uses the existing Windows Service Control Manager, not a new scheduler.
 The account has no administrator membership. Its executable/configuration and caller
@@ -150,10 +152,10 @@ zero-capability AppContainer probes could not read caller credentials, obtain an
 the four tested supervisor modification rights, or deliver packets to four reachable
 IPv4/IPv6 TCP/UDP endpoints. Named Job Object readback confirmed 512 MiB and eight
 processes. Acceptance took about seven minutes including staging and deliberately
-consumed one of the two configured crash restarts. The service remains running with
-manual startup and no action endpoint.
+consumed one of the two configured crash restarts. The October test left the
+service running with manual startup and no action endpoint.
 
-The sealed runtime manifest SHA-256 is
+The October runtime manifest SHA-256 was
 `1c8c3d1147c5b2ce1e4439971ccccc8b58a2540f26c12ca8409c9823ec1883b4`.
 The full Windows suite ran 368 tests with four platform skips; packaged CLI checks and
 both GitHub CI jobs passed. [Review and recovery details](acceptance/batch7p-windows-review-20261026.md)
@@ -171,6 +173,13 @@ The optional Windows candidate pins Playwright 1.65.2 and its matching Chromium
 159 headless shell. The builder gives the copied Python runtime container-local
 asyncio pipes, reads a fixed offline field on the desktop, and hashes the Python
 files, driver and browser. The default service uses its existing admission probe.
+
+The browser lives under `runtime/browsers`. The builder checks that the installed
+shell path, including the release digest and GUID, stays below 260 UTF-16 code
+units. At 260 the packaged Node driver failed to spawn an existing executable
+on 4070pc. A service failure at `launch_chromium` reports `field.launch_failure`
+as a fixed category. For `spawn_not_found`, check the installed path length
+and the matching browser revision in the manifest before another trial.
 
 ```powershell
 python scripts/build_windows_runtime.py --browser-proof --output .codex-tmp/browser-proof
@@ -203,6 +212,17 @@ for the diagnostic. The manifest covers the replacement binary and its license.
 ```powershell
 python scripts/build_windows_runtime.py --browser-proof --browser-node-dir .codex-tmp/browser-node --output .codex-tmp/browser-proof-fixed
 ```
+
+The service worker runs on its own desktop. The supervisor creates a
+`WeirWorker-<random>` desktop in its noninteractive window station. Its protected
+access list admits SYSTEM, the service account and the worker's AppContainer SID.
+The container receives `DESKTOP_READOBJECTS`, `DESKTOP_WRITEOBJECTS` and
+`DESKTOP_CREATEWINDOW` there. On the station it receives exactly `READ_CONTROL` and
+`WINSTA_ACCESSGLOBALATOMS`. Without these rights, USER32 initialization fails with
+`0xc0000142`. Inside the AppContainer, Chromium runs without its own sandbox,
+which cannot start from an AppContainer token. The WEIR AppContainer, Job and account
+firewall block contain the browser instead. The proof record reports
+`chromium_internal_sandbox: false`. [Desktop measurements and review notes](acceptance/windows-browser-desktop-20261210.md)
 
 Use the preparation and deployment procedure above for the candidate. With the
 candidate service stopped, an elevated operator can request one diagnostic through SCM.

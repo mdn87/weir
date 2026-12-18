@@ -9,6 +9,29 @@ from weir.windows_browser_probe import _driver_startup_check, _system_library_ch
 
 
 class WindowsRuntimeTests(unittest.TestCase):
+    def test_browser_path_budget_includes_installed_release_directory(self):
+        from scripts.build_windows_runtime import verify_browser_path
+
+        with TemporaryDirectory() as folder:
+            runtime = Path(folder) / "runtime"
+            root = Path("C:/ProgramData")
+            binary = Path("chromium_headless_shell-1255/chrome-headless-shell-win64/chrome-headless-shell.exe")
+            old = runtime / "Lib/site-packages/playwright/driver/package/.local-browsers" / binary
+            old.parent.mkdir(parents=True)
+            old.touch()
+            with self.assertRaisesRegex(ValueError, "260"):
+                verify_browser_path(runtime, root)
+            short = runtime / "browsers" / binary
+            short.parent.mkdir(parents=True)
+            old.rename(short)
+            verify_browser_path(runtime, root)
+            # The installed path is 235 UTF-16 code units on 4070pc.
+            verify_browser_path(runtime, root / ("a" * 23))
+            with self.assertRaisesRegex(ValueError, "260"):
+                verify_browser_path(runtime, root / ("a" * 24))
+            with self.assertRaisesRegex(ValueError, "260"):
+                verify_browser_path(runtime, root / ("\U0001f680" * 12))
+
     def test_browser_runtime_uses_the_container_namespace(self):
         with TemporaryDirectory() as folder:
             module = Path(folder) / "Lib" / "asyncio" / "windows_utils.py"
