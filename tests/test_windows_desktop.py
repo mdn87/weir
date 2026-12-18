@@ -1,5 +1,7 @@
 """Worker desktop isolation and the service browser's Chromium launch contract."""
+import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -33,15 +35,20 @@ class WorkerDesktopArgumentTests(unittest.TestCase):
 
 
 class ServiceChromiumLaunchTests(unittest.TestCase):
-    def _launch_arguments(self, service_sandbox):
+    def _failed_launch(self, service_sandbox, message="stop after launch arguments"):
         driver = MagicMock()
-        driver.chromium.launch.side_effect = RuntimeError("stop after launch arguments")
+        driver.chromium.launch.side_effect = RuntimeError(message)
         manager = MagicMock()
         manager.__enter__.return_value = driver
         package = types.ModuleType("playwright")
         package.__file__ = os.path.join("sealed", "playwright", "__init__.py")
         api = types.ModuleType("playwright.sync_api")
-        api.sync_playwright = lambda: manager
+
+        def start_driver():
+            self.assertEqual(os.environ["PLAYWRIGHT_BROWSERS_PATH"], str(Path(sys.executable).parent / "browsers"))
+            return manager
+
+        api.sync_playwright = start_driver
         with patch.dict(sys.modules, {"playwright": package, "playwright.sync_api": api}), \
              patch.dict(os.environ, {}, clear=False), \
              patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True), \
@@ -49,15 +56,41 @@ class ServiceChromiumLaunchTests(unittest.TestCase):
             probe = ChromiumFieldProbe(service_sandbox=service_sandbox)
             result = probe.probe()
         self.assertFalse(result.available)
-        self.assertIn('"stage": "launch_chromium"', result.detail)
-        return driver.chromium.launch.call_args.kwargs
+        detail = json.loads(result.detail)
+        self.assertEqual(detail["stage"], "launch_chromium")
+        return driver.chromium.launch.call_args.kwargs, detail
 
     def test_service_browser_relies_on_the_outer_appcontainer(self):
         # Chromium cannot nest its own sandbox inside an AppContainer token.
-        self.assertIs(self._launch_arguments(True)["chromium_sandbox"], False)
+        args, detail = self._failed_launch(True)
+        self.assertIs(args["chromium_sandbox"], False)
+        self.assertTrue(detail["driver_connected"] and detail["child_stdio_verified"])
+        self.assertEqual(detail["launch_failure"], "unknown")
 
     def test_desktop_control_keeps_chromium_sandbox(self):
-        self.assertIs(self._launch_arguments(False)["chromium_sandbox"], True)
+        args, detail = self._failed_launch(False)
+        self.assertIs(args["chromium_sandbox"], True)
+        self.assertNotIn("launch_failure", detail)
+
+    def test_service_only_reports_fixed_launch_categories(self):
+        cases = (
+            ("EPERM: operation not permitted, mkdtemp 'PRIVATE'", "temp_access_denied"),
+            ("EACCES: permission denied, mkdtemp 'PRIVATE'", "temp_access_denied"),
+            ("ENOENT: no such file or directory, mkdtemp 'PRIVATE'", "temp_unavailable"),
+            ("Executable doesn't exist at PRIVATE", "executable_missing"),
+            ("Failed to launch: Error: spawn PRIVATE EACCES", "spawn_access_denied"),
+            ("Failed to launch: Error: spawn PRIVATE ENOENT", "spawn_not_found"),
+            ("<launched> pid=123 PRIVATE\n<process did exit: exitCode=3221225794, signal=null>",
+             "loader_init_failed"),
+            ("<process did exit: exitCode=-2147483645, signal=null> PRIVATE", "breakpoint"),
+            ("<process did exit: exitCode=5, signal=null> PRIVATE", "process_exited"),
+            ("EACCES: PRIVATE", "unknown"),
+        )
+        for message, expected in cases:
+            with self.subTest(expected=expected):
+                _, detail = self._failed_launch(True, "BrowserType.launch: " + message)
+                self.assertEqual(detail["launch_failure"], expected)
+                self.assertNotIn("PRIVATE", json.dumps(detail))
 
 
 @unittest.skipUnless(os.name == "nt", "live Windows window station and AppContainer")
@@ -96,7 +129,7 @@ class LiveWorkerDesktopTests(unittest.TestCase):
         try:
             if not user32.SetProcessWindowStation(station):
                 raise ctypes.WinError(ctypes.get_last_error())
-            yield
+            yield station
         finally:
             user32.SetProcessWindowStation(original)
             user32.CloseWindowStation(station)
@@ -177,18 +210,34 @@ class LiveWorkerDesktopTests(unittest.TestCase):
             finally:
                 close_worker_desktop(handle)
 
-    def test_each_measured_right_is_required_for_user32_initialization(self):
-        import weir.browser.windows_sandbox as sandbox
+    def test_missing_desktop_rights_prevent_user32_initialization(self):
+        from weir.browser.windows_sandbox import close_worker_desktop
 
         with self.service_station():
-            cases = [(sandbox.WORKER_WINDOW_STATION_ACCESS, access) for access in (0x0003, 0x0001, 0x0080)]
-            cases += [(0x00020000, WORKER_DESKTOP_ACCESS), (0x0020, WORKER_DESKTOP_ACCESS)]
-            for station_access, desktop_access in cases:
-                with self.subTest(station=hex(station_access), desktop=hex(desktop_access)), \
-                     patch.object(sandbox, "WORKER_WINDOW_STATION_ACCESS", station_access):
-                    handle, name = open_worker_desktop(self.sid, desktop_access=desktop_access)
+            for access in (0x0003, 0x0082, 0x0001, 0x0080):
+                with self.subTest(desktop=hex(access)):
+                    handle, name = open_worker_desktop(self.sid, desktop_access=access)
                     try:
                         self.assertEqual(self.exit_code(name), 0xC0000142)
+                    finally:
+                        close_worker_desktop(handle)
+
+    def test_station_rights_account_for_existing_package_access(self):
+        import weir.browser.windows_sandbox as sandbox
+
+        with self.service_station() as station:
+            # Windows can reopen a station shared by this logon. Its non-inheritable
+            # All Application Packages entry already supplies both rights. Never
+            # strip a group grant from the shared station to force a negative test.
+            shared_access = "(A;NP;0x20327;;;AC)" in self.dacl(station)
+            for station_access, rights in ((0, ""), (0x00020000, "RC"), (0x0020, "WP")):
+                with self.subTest(station=hex(station_access)), \
+                     patch.object(sandbox, "WORKER_WINDOW_STATION_ACCESS", station_access):
+                    handle, name = open_worker_desktop(self.sid)
+                    try:
+                        entries = re.findall(rf"\(([^()]*);;;{re.escape(self.sid)}\)", self.dacl(station))
+                        self.assertEqual(entries, [f"A;;{rights}"])
+                        self.assertEqual(self.exit_code(name), 0 if shared_access else 0xC0000142)
                     finally:
                         sandbox.close_worker_desktop(handle)
 

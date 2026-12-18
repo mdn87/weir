@@ -613,7 +613,7 @@
       "projectId": "weir",
       "title": "Prove browser isolation in the Windows service",
       "summary": "Prove the selected browser starts inside the service sandbox and shuts down with its descendants; review any new capabilities before use.",
-      "stage": "blocked",
+      "stage": "active",
       "sequence": 90,
       "prereqs": [
         "weir:review-production-effect-policy",
@@ -626,7 +626,7 @@
       "aheadOfPrereqs": null,
       "timestamps": {
         "createdAt": "2026-10-27T02:53:26.430Z",
-        "updatedAt": "2026-11-22T07:50:08.020Z"
+        "updatedAt": "2026-12-18T02:33:22.319Z"
       },
       "evidence": [
         {
@@ -694,6 +694,36 @@
           "at": "2026-11-22T07:50:08.020Z",
           "kind": "stage-change",
           "message": "The final package reproduced the native USER32 failure. The service still needs a Chromium field read and verified browser shutdown."
+        },
+        {
+          "entryId": "ev:win-desktop-rights-cause",
+          "at": "2026-12-10T09:26:35.048Z",
+          "kind": "note",
+          "message": "Desktop trials traced the USER32 failure to missing window station and desktop rights for the worker container. Chromium's own sandbox cannot start inside it."
+        },
+        {
+          "entryId": "ev:win-private-desktop-candidate",
+          "at": "2026-12-10T09:26:35.048Z",
+          "kind": "stage-change",
+          "message": "A private worker desktop let Chromium read the field and exit with its tree in a desktop rehearsal. The Session 0 trial and owner review of the new rights are pending."
+        },
+        {
+          "entryId": "ev:win-browser-unblocked",
+          "at": "2026-12-10T09:28:24.820Z",
+          "kind": "stage-change",
+          "message": "Unblocked at the owner's direction. The private desktop fix is under review; the Session 0 field read and browser shutdown check remain."
+        },
+        {
+          "entryId": "ev:win-service-driver-20261218",
+          "at": "2026-12-18T02:15:35.000Z",
+          "kind": "note",
+          "message": "Session 0 passed host checks, connected to Playwright and verified child I/O. Chromium failed at launch. Restored 0.4.0 and confirmed manual startup and stopped state."
+        },
+        {
+          "entryId": "ev:win-browser-path-20261218",
+          "at": "2026-12-18T02:33:22.319Z",
+          "kind": "note",
+          "message": "At deployment depth Node failed at 286 characters. At 235, the offline field matched. Build cc0470c7 needs a new approved service run for isolation and shutdown."
         }
       ]
     },

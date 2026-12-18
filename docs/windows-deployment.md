@@ -172,6 +172,13 @@ The optional Windows candidate pins Playwright 1.65.2 and its matching Chromium
 asyncio pipes, reads a fixed offline field on the desktop, and hashes the Python
 files, driver and browser. The default service uses its existing admission probe.
 
+The browser lives under `runtime/browsers`. The builder checks that the installed
+shell path, including the release digest and GUID, stays below 260 UTF-16 code
+units. At 260 the packaged Node driver failed to spawn an existing executable
+on 4070pc. A service failure at `launch_chromium` reports `field.launch_failure`
+as a fixed category. For `spawn_not_found`, check the installed path length
+and the matching browser revision in the manifest before another trial.
+
 ```powershell
 python scripts/build_windows_runtime.py --browser-proof --output .codex-tmp/browser-proof
 ```

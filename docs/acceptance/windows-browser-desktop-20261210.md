@@ -1,6 +1,6 @@
 # Windows worker desktop and browser sandbox on 4070pc
 
-On December 10, desktop reproductions explained both remaining Windows browser failures. The service worker could not initialize `USER32.dll` because its AppContainer SID had no access to the service's window station and desktop. Separately, Chromium stops during startup when its own sandbox is enabled inside an AppContainer. The candidate gives each worker a private desktop and runs Chromium without its internal sandbox, inside the existing WEIR AppContainer and Job. The Session 0 trial has not run yet.
+On December 10, desktop reproductions explained two Windows browser failures. The service worker could not initialize `USER32.dll` because its AppContainer SID had no access to the service's window station and desktop. Separately, Chromium stops during startup when its own sandbox is enabled inside an AppContainer. The candidate gives the browser proof worker a private desktop and runs Chromium without its internal sandbox, inside the existing WEIR AppContainer and Job. The December 17 service trial reached the driver but failed at browser launch.
 
 ## Loader failure
 
@@ -54,6 +54,23 @@ A fresh-context reviewer read the first commit and found nothing that blocks one
 
 The production browser observers still request Chromium's sandbox and would stop inside this AppContainer. Moving them to this design needs its own review and an admission rule.
 
+## December 17 service trial and path controls
+
+The authorized run on 4070pc lasted from 02:07:40 to 02:15:35 UTC on December 18. The installer verified the 3,922 files in manifest `6a3c1ea5be65af3842f59ff1e3738cd36fccca81149e04832a6b24a3d105ab10`. All four deliberate host failures denied admission with zero worker operations. Supervisor loss and restart checks passed.
+
+In Session 0, Playwright connected and its child standard I/O test passed. The field probe stopped at `launch_chromium` with a generic Playwright `Error`. Four network controls passed and no packet arrived. The service recorded no field or browser process evidence. The wrapper restored 0.4.0, manual startup and the stopped state. The original configuration, manifest, file permissions and outbound firewall block were checked after restoration.
+
+| Local record | SHA-256 |
+| --- | --- |
+| `trial.json` | `73472aec99b5c5299aaed6b0aaf71303ed999a354a02801d33c25c6705b07825` |
+| `host-acceptance.json` | `d4ea6ca70bc0ee8d90c34a00a6acfd62dcde0a41cecf9f34dee5bbcb0158b1d7` |
+
+The service installer adds a 64-character digest and a 32-character GUID to each release path. The packaged Node binary launched the same native control at 229 and 259 UTF-16 code units and returned `ENOENT` at 260, 286 and 326. With the release directory depth reproduced on the desktop, Playwright failed to spawn the 286-unit shell. Moving the same browser files to `runtime/browsers` shortened the path to 235 units and the fixed field matched. This explains a reproducible failure at the installed depth. The original service record lacks a specific error code.
+
+The rebuilt package (manifest `cc0470c707276fa7c29712a93b68c51552603f748e0ae730db99fcbe884ab5ea`, 3,756 files) passed the offline desktop read with Chromium 159.0.8154.6 and its own sandbox enabled. The build checks the projected installed length. The service diagnostic now returns a fixed failure category without driver messages or paths.
+
+On this logon Windows reopened a station with an existing All Application Packages grant of `0x20327`. The live test checked the exact individual entries and confirmed that even a zero-right entry let USER32 start on that station. Removing either desktop object right still produced `0xc0000142`. The tests leave the shared group grant alone. On stations without that grant the negative station cases still require the loader failure.
+
 ## Remaining
 
-The Session 0 service trial still needs an elevated operator run: the field read, independent readback of every live worker and browser process (AppContainer, integrity, capabilities and Job membership), and their exit on service stop. The station's `WRITE_DAC` for the virtual account, the unlabeled desktop's integrity behaviour and the 768 KB noninteractive desktop heap are untested outside Session 0. Linux keeps Chromium's own sandbox, which its witness requires.
+One separately approved Session 0 run of the shorter layout is needed to verify the field read, independently inspect each live worker and browser process (AppContainer, integrity, capabilities and Job membership), and confirm they exit on service stop. Linux keeps Chromium's own sandbox, which its witness requires.

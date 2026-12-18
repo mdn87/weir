@@ -26,6 +26,17 @@ def configure_appcontainer_pipes(runtime: Path) -> None:
     module.write_bytes(source.replace(prefix, local, 1))
 
 
+def verify_browser_path(runtime: Path, program_data: Path) -> None:
+    """Check the installed path used by Node, including the installer's digest and GUID."""
+    shells = list(runtime.rglob("chrome-headless-shell.exe"))
+    if len(shells) != 1:
+        raise ValueError("Expected exactly one bundled Chromium headless shell")
+    release = program_data / "WeirAdmission" / "releases" / ("0" * 64 + "-" + "0" * 32)
+    installed = release / "runtime" / shells[0].relative_to(runtime)
+    if len(str(installed).encode("utf-16-le")) // 2 >= 260:
+        raise ValueError("Installed Chromium path must be shorter than 260 UTF-16 code units for Node")
+
+
 def verify_loader_controls(python: str, driver: Path) -> None:
     dumpbin = shutil.which("dumpbin.exe")
     if not dumpbin:
@@ -108,10 +119,11 @@ def main() -> int:
             shutil.copy2(args.browser_node_dir / "LICENSE", driver / "NODE-LICENSE.txt")
         if args.browser_loader_probes:
             verify_loader_controls(python, driver)
-        env = {**os.environ, "PLAYWRIGHT_BROWSERS_PATH": "0"}
+        env = {**os.environ, "PLAYWRIGHT_BROWSERS_PATH": str(runtime / "browsers")}
         env["PLAYWRIGHT_NODEJS_PATH"] = str(driver / "node.exe")
         subprocess.run([python, "-I", "-B", "-m", "playwright", "install", "--only-shell", "chromium"],
                        cwd=destination, env=env, check=True)
+        verify_browser_path(runtime, Path(os.environ["ProgramData"]))
         subprocess.run([python, "-I", "-B", "-m", "weir.windows_browser_probe", "--desktop-control"],
                        cwd=destination, env=env, check=True)
     entries = [{"path": str(p.relative_to(runtime)).replace("\\", "/"), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()} for p in sorted(runtime.rglob("*")) if p.is_file()]
