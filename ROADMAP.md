@@ -98,13 +98,15 @@ Gate status: observation and the reversible synthetic interaction slice passed a
 a local authenticated Playwright fixture with session isolation and durable evidence.
 General-purpose and production DOM interaction remain closed. Windows deployment
 controls passed live acceptance, and the first action policy passed design review.
-The Linux adapter passed host qualification. Windows browser compatibility and
-the first owner-approved live canary still need proof.
+The Linux adapter passed host qualification, and the Windows service read the
+offline field. The first owner-approved live fill still needs proof.
 
 ### First approved website action
 
-The Dias board tracks these engineering prerequisites alongside the operator
-workflows. Taskmaster records session handoffs on the `weir/workspace` trail.
+The [live field handoff](docs/live-field-handoff.md) lists the next steps and
+the evidence each one needs. The [Dias board](.dias/chips.json) tracks their
+dependencies. The [Taskmaster chip list](config/taskmaster/live-field-chips.toml)
+uses the same IDs on the `weir/workspace` handoff trail.
 The earlier 100% assessment covered the first effect policy review alone.
 
 | Order | Batch | Completion criteria |
@@ -118,10 +120,9 @@ Mission Control provides marketplace comparisons, Dias reports and private histo
 The qualified Linux reader reports the Review column of the signed-in workspace
 and preserves its original source. [Installed report test](docs/acceptance/linux-task-review-20261122.md)
 
-Matt selected Linux for the first approved fill. Windows qualification remains open
-for a future Windows rollout. The packaged driver and a minimal USER32 program both
-failed before entry in the Windows sandbox. The production website action allowlist
-is empty. [Windows loader measurements](docs/acceptance/windows-browser-loader-20261122.md)
+Matt selected Linux for the first approved fill. The [Windows service test](docs/acceptance/windows-browser-service-20261218.json)
+passed on a fixed offline page. All six isolated processes exited and the trial
+restored version 0.4.0. Live website actions remain disabled.
 
 The first proposed saved change is a title correction on an operator-owned
 Mission Control task. A private deployment test confirmed that a title edit and

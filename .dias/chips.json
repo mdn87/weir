@@ -933,22 +933,80 @@
     },
     {
       "schemaVersion": 1,
+      "chipId": "weir:verify-field-grant-recovery",
+      "projectId": "weir",
+      "title": "Prove a spent field grant stays spent after recovery",
+      "summary": "Use disposable data to restore an older session ledger. Verify the separate grant record prevents a second fill, even after restart or an uncertain dispatch.",
+      "stage": "ready",
+      "sequence": 106,
+      "prereqs": [
+        "weir:implement-production-effect-adapter",
+        "weir:prepare-linux-canary-review"
+      ],
+      "linkedRunIds": [],
+      "confidence": "authoritative",
+      "aheadOfPrereqs": null,
+      "timestamps": {
+        "createdAt": "2026-12-18T03:17:42.363Z",
+        "updatedAt": "2026-12-18T03:17:42.363Z"
+      },
+      "evidence": [
+        {
+          "entryId": "ev:field-plan-106-20261218",
+          "at": "2026-12-18T03:17:42.363Z",
+          "kind": "created",
+          "message": "The separate grant volume was mounted on December 17. No live grant file existed. Existing rollback tests still need a check against the host recovery procedure."
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "chipId": "weir:designate-live-field-signer",
+      "projectId": "weir",
+      "title": "Choose the signer for live field approvals",
+      "summary": "Record the owner’s choice of a protected signer, its scope and how Mission Control, Fade and WEIR verify the owner and device. Keep rehearsal credentials separate.",
+      "stage": "ready",
+      "sequence": 107,
+      "prereqs": [
+        "weir:review-production-effect-policy",
+        "weir:prepare-linux-canary-review"
+      ],
+      "linkedRunIds": [],
+      "confidence": "authoritative",
+      "aheadOfPrereqs": null,
+      "timestamps": {
+        "createdAt": "2026-12-18T03:17:42.363Z",
+        "updatedAt": "2026-12-18T03:17:42.363Z"
+      },
+      "evidence": [
+        {
+          "entryId": "ev:field-plan-107-20261218",
+          "at": "2026-12-18T03:17:42.363Z",
+          "kind": "created",
+          "message": "Mission Control and Fade accept the rehearsal audience. WEIR expects a separate production issuer. The production deployment file was absent on December 17."
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
       "chipId": "weir:commission-live-field-approval",
       "projectId": "weir",
       "title": "Connect owner passkey approval to the live test field",
-      "summary": "Connect the protected production signer to Mission Control, Fade and WEIR. Verify the one-use grant survives ledger recovery and present the exact field to its owner.",
-      "stage": "blocked",
+      "summary": "Connect the chosen signer and verify each passkey decision independently. Reject rehearsal, expired or mismatched decisions. Prepare a preview of the exact field.",
+      "stage": "planned",
       "sequence": 108,
       "prereqs": [
         "weir:prepare-linux-canary-review",
-        "weir:implement-production-effect-adapter"
+        "weir:implement-production-effect-adapter",
+        "weir:verify-field-grant-recovery",
+        "weir:designate-live-field-signer"
       ],
       "linkedRunIds": [],
       "confidence": "authoritative",
       "aheadOfPrereqs": null,
       "timestamps": {
         "createdAt": "2026-11-22T16:47:20.122Z",
-        "updatedAt": "2026-11-22T16:58:16.597Z"
+        "updatedAt": "2026-12-18T03:17:42.363Z"
       },
       "evidence": [
         {
@@ -974,6 +1032,45 @@
           "at": "2026-11-22T16:58:16.597Z",
           "kind": "stage-change",
           "message": "No live issuer is designated. The owner can designate a production signer or commission a field-only one. Verify recovery of the one-use grant before issuing it."
+        },
+        {
+          "entryId": "ev:live-approval-unblocked",
+          "at": "2026-12-10T09:28:24.820Z",
+          "kind": "stage-change",
+          "message": "Unblocked at the owner's direction. Prerequisites are done; the live signer designation and two owner passkey decisions remain."
+        },
+        {
+          "entryId": "ev:field-plan-108-20261218",
+          "at": "2026-12-18T03:17:42.363Z",
+          "kind": "stage-change",
+          "message": "Grant recovery and signer selection now have separate tasks. The Linux service was inactive with no deployment, grant or current decision on December 17."
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "chipId": "weir:enroll-live-field",
+      "projectId": "weir",
+      "title": "Obtain owner passkey approval to enroll the exact field",
+      "summary": "Refresh the public observation. Show the owner the page, field and allowed change. Bind a fresh approval to that version and verify enrollment alone cannot fill it.",
+      "stage": "planned",
+      "sequence": 109,
+      "prereqs": [
+        "weir:commission-live-field-approval"
+      ],
+      "linkedRunIds": [],
+      "confidence": "authoritative",
+      "aheadOfPrereqs": null,
+      "timestamps": {
+        "createdAt": "2026-12-18T03:17:42.363Z",
+        "updatedAt": "2026-12-18T03:17:42.363Z"
+      },
+      "evidence": [
+        {
+          "entryId": "ev:field-plan-109-20261218",
+          "at": "2026-12-18T03:17:42.363Z",
+          "kind": "created",
+          "message": "Only the private rehearsal has enrollment evidence. A changed page or certificate needs a fresh review. A declined enrollment must leave the field untouched."
         }
       ]
     },
@@ -982,20 +1079,21 @@
       "chipId": "weir:verify-production-action-canary",
       "projectId": "weir",
       "title": "Verify the unsaved browser field canary",
-      "summary": "With explicit approval, fill the enrolled unsaved field once. Verify readback, replay denial and rollback. The action expires with the tab.",
-      "stage": "blocked",
+      "summary": "Obtain a second passkey decision for one temporary fill. Read the marker, close the browser, verify a blank field in a fresh browser and deny repeat execution.",
+      "stage": "planned",
       "sequence": 110,
       "prereqs": [
         "weir:implement-production-effect-adapter",
         "weir:prepare-linux-canary-review",
-        "weir:commission-live-field-approval"
+        "weir:commission-live-field-approval",
+        "weir:enroll-live-field"
       ],
       "linkedRunIds": [],
       "confidence": "authoritative",
       "aheadOfPrereqs": null,
       "timestamps": {
         "createdAt": "2026-10-27T02:53:26.430Z",
-        "updatedAt": "2026-11-22T16:47:20.122Z"
+        "updatedAt": "2026-12-18T03:17:42.363Z"
       },
       "evidence": [
         {
@@ -1057,6 +1155,18 @@
           "at": "2026-11-22T16:47:20.122Z",
           "kind": "stage-change",
           "message": "The field issuer accepts rehearsal decisions only. A live issuer, protected owner records and a grant outside ledger restoration are needed for the two passkey decisions."
+        },
+        {
+          "entryId": "ev:field-canary-unblocked",
+          "at": "2026-12-10T09:28:24.820Z",
+          "kind": "stage-change",
+          "message": "Unblocked at the owner's direction. It follows the live field approval step, which is now ready."
+        },
+        {
+          "entryId": "ev:field-plan-110-20261218",
+          "at": "2026-12-18T03:17:42.363Z",
+          "kind": "note",
+          "message": "The Linux public read and private fill passed separately. The live fill needs its own owner approval after enrollment and an independently verified receipt."
         }
       ]
     },
@@ -1065,8 +1175,8 @@
       "chipId": "weir:review-saved-effect-policy",
       "projectId": "weir",
       "title": "Review the policy for a saved website change",
-      "summary": "For a selected account and change, review permitted data and delivery, exact approval, independent readback and reversal before enrollment.",
-      "stage": "blocked",
+      "summary": "Select a real job, site, account and exact change with the owner. Review delivery, approval, independent readback and reversal before enrollment.",
+      "stage": "ready",
       "sequence": 112,
       "prereqs": [
         "weir:define-operator-release",
@@ -1079,7 +1189,7 @@
       "aheadOfPrereqs": null,
       "timestamps": {
         "createdAt": "2026-11-21T09:40:34.856Z",
-        "updatedAt": "2026-11-22T12:55:09.958Z"
+        "updatedAt": "2026-12-18T03:17:42.363Z"
       },
       "evidence": [
         {
@@ -1117,6 +1227,18 @@
           "at": "2026-11-22T12:55:09.958Z",
           "kind": "stage-change",
           "message": "The title example passed private destination testing and an independent design review. No real saved job has been chosen. Live website changes are disabled."
+        },
+        {
+          "entryId": "ev:saved-policy-unblocked",
+          "at": "2026-12-10T09:28:24.820Z",
+          "kind": "stage-change",
+          "message": "Unblocked at the owner's direction. Prerequisites are done; a real saved job still has to be chosen before the policy review."
+        },
+        {
+          "entryId": "ev:field-plan-112-20261218",
+          "at": "2026-12-18T03:17:42.363Z",
+          "kind": "note",
+          "message": "This review can proceed alongside the field work. The private title correction remains an example. No saved destination or change has been selected."
         }
       ]
     },
@@ -1167,7 +1289,7 @@
       "chipId": "weir:deliver-verified-site-change",
       "projectId": "weir",
       "title": "Complete and verify a useful website change",
-      "summary": "Review the selected saved change, let the operator approve or decline it, verify the destination and reopen the decision and receipt from the original job.",
+      "summary": "For an enrolled job, obtain its own approval, commit once, verify the saved value independently and reopen the decision and receipt from the original job.",
       "stage": "planned",
       "sequence": 120,
       "prereqs": [
@@ -1181,7 +1303,7 @@
       "aheadOfPrereqs": null,
       "timestamps": {
         "createdAt": "2026-11-21T09:38:06.173Z",
-        "updatedAt": "2026-11-22T13:55:11.285Z"
+        "updatedAt": "2026-12-18T03:17:42.363Z"
       },
       "evidence": [
         {
@@ -1195,6 +1317,12 @@
           "at": "2026-11-22T13:55:11.285Z",
           "kind": "note",
           "message": "The private task passed approval, commit, readback and undo. A real saved job still needs a chosen account, enrolled target and its own approval."
+        },
+        {
+          "entryId": "ev:field-plan-120-20261218",
+          "at": "2026-12-18T03:17:42.363Z",
+          "kind": "note",
+          "message": "The temporary field test cannot authorize a saved edit. The private task rehearsal proved the mechanics only. Undo requires a new decision."
         }
       ]
     },
