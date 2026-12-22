@@ -45,6 +45,15 @@ class MarketplaceCriteria:
         ):
             raise ValueError("Condition must be a nonempty label or condition ID.")
 
+    def comparison_key(self) -> tuple[str, Decimal | None, str, str | None, str | None]:
+        return (
+            self.query.casefold(),
+            Decimal(self.max_delivered) if self.max_delivered is not None else None,
+            self.currency,
+            self.country,
+            self.condition.casefold() if self.condition is not None else None,
+        )
+
 
 def _money(field: Any, currency: str) -> Decimal | None:
     if isinstance(field, dict) and field.get("currency") == currency:
@@ -254,6 +263,8 @@ class ReportHistory:
         *,
         previous: str | None = None,
         run_id: str,
+        requested_pages: int = 1,
+        invalid_listings: int | None = None,
     ) -> dict:
         self.require_job("marketplace")
         data = capture.content
@@ -265,6 +276,18 @@ class ReportHistory:
             or not isinstance(data.get("listings"), list)
         ):
             raise ValueError("The retained acquisition does not match this eBay search.")
+        if type(requested_pages) is not int or not 1 <= requested_pages <= 10:
+            raise ValueError("Choose between 1 and 10 pages.")
+        if invalid_listings is not None and (
+            type(invalid_listings) is not int or invalid_listings < 0
+        ):
+            raise ValueError("Invalid count of discarded listings.")
+        warnings = []
+        if invalid_listings is None:
+            warnings.append("Listing coverage is unknown. The source did not report skipped rows.")
+        elif invalid_listings:
+            noun = "listing" if invalid_listings == 1 else "listings"
+            warnings.append(f"Skipped {invalid_listings} malformed {noun}. Results are incomplete.")
         by_id = {}
         for item in data["listings"]:
             row = _compare_row(item, criteria)
@@ -285,15 +308,29 @@ class ReportHistory:
             "criteria": asdict(criteria),
             "rows": rows,
             "pagination": data["pagination"],
+            "requested_pages": requested_pages,
+            "invalid_listings": invalid_listings,
+            "warnings": warnings,
             "counts": {v: sum(row["verdict"] == v for row in rows) for v in rank},
         }
         if previous:
             baseline = self.open(previous)
             if (
                 baseline["job"] != "marketplace"
-                or baseline["criteria"]["query"].casefold() != criteria.query.casefold()
+                or MarketplaceCriteria(**baseline["criteria"]).comparison_key()
+                != criteria.comparison_key()
             ):
-                raise ValueError("The previous report must compare the same marketplace query.")
+                raise ValueError("Use a previous marketplace report with the same search criteria.")
+            # The reported total can change as listings enter and leave the same search.
+            if baseline.get("requested_pages") != requested_pages or any(
+                baseline["pagination"][key] != data["pagination"][key]
+                for key in ("pages_fetched", "truncated")
+            ):
+                raise ValueError("Use the same page limit and coverage for both reports.")
+            if baseline.get("invalid_listings") != 0 or invalid_listings != 0:
+                raise ValueError(
+                    "Cannot compare incomplete reports or reports with unknown coverage."
+                )
             before = {r["item_id"] for r in baseline["rows"] if r["verdict"] == "match"}
             after = {r["item_id"] for r in rows if r["verdict"] == "match"}
             report["changes"] = {

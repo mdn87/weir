@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -13,6 +14,7 @@ from weir.dias_reports import DiasDisplay, dias_report, publish_snapshot
 from weir.engines.ebay_connector import normalize_summary
 from weir.models import DataClass, ReaderResult, RequestMode, WebCapture, WebRequest
 from weir.operator_rpc import dispatch
+from weir.report_cli import render_report
 from weir.reports import MarketplaceCriteria, ReportHistory
 
 
@@ -23,7 +25,7 @@ class OperatorReportTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.captures = self.history().captures
 
-    def search_capture(self, prices):
+    def search_capture(self, prices, *, pages_fetched=1, truncated=False):
         observed = "2026-11-21T10:00:00Z"
         rows = []
         for item, price, shipping in prices:
@@ -62,7 +64,11 @@ class OperatorReportTests(unittest.TestCase):
                 "source": "ebay",
                 "query": "keyboard",
                 "listings": rows,
-                "pagination": {"pages_fetched": 1, "total_reported": len(rows), "truncated": False},
+                "pagination": {
+                    "pages_fetched": pages_fetched,
+                    "total_reported": len(rows),
+                    "truncated": truncated,
+                },
             },
         )
         cap = WebCapture.from_reader_result(result, req, captured_at=observed)
@@ -190,12 +196,23 @@ class OperatorReportTests(unittest.TestCase):
 
         legacy = json.loads(path.read_bytes())
         legacy.pop("owner_ref")
+        for field in ("requested_pages", "invalid_listings", "warnings"):
+            legacy.pop(field)
         legacy["schema_version"] = 1
         data = canonical_json_bytes(legacy)
         old_id = "report-" + hashlib.sha256(data).hexdigest()
         history.legacy_directory.mkdir()
         (history.legacy_directory / (old_id + ".json")).write_bytes(data)
         self.assertEqual(history.open(old_id), {**legacy, "report_id": old_id})
+        self.assertIn("Keyboard", render_report(history.open(old_id)))
+        with self.assertRaisesRegex(ValueError, "page"):
+            history.marketplace(
+                cap,
+                MarketplaceCriteria("keyboard"),
+                previous=old_id,
+                run_id="new",
+                invalid_listings=0,
+            )
         self.assertEqual(len(history.list_reports()), 2)
 
     def test_missing_price_and_shipping_above_budget(self):
@@ -240,6 +257,102 @@ class OperatorReportTests(unittest.TestCase):
             self.assertNotIn("WEIR_EBAY_CLIENT_SECRET", os.environ)
             self.assertEqual(dispatch({**request, "action": "list", "args": {}}), {"reports": []})
 
+    def test_previous_rejects_changed_filters_and_page_coverage(self):
+        history = self.history()
+        cap = self.search_capture([("10001", "19.99", "5")])
+        criteria = MarketplaceCriteria(
+            "keyboard", max_delivered="25", country="US", condition="Used"
+        )
+        previous = history.marketplace(cap, criteria, run_id="one", invalid_listings=0)["report_id"]
+        for change in (
+            {"max_delivered": "15"},
+            {"country": "CA"},
+            {"condition": "New"},
+            {"currency": "EUR"},
+            {"condition": None},
+        ):
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "criteria"):
+                history.marketplace(
+                    cap,
+                    replace(criteria, **change),
+                    previous=previous,
+                    run_id="two",
+                    invalid_listings=0,
+                )
+        for pages, truncated in ((2, False), (1, True)):
+            changed = self.search_capture([], pages_fetched=pages, truncated=truncated)
+            with (
+                self.subTest(pages=pages, truncated=truncated),
+                self.assertRaisesRegex(ValueError, "page"),
+            ):
+                history.marketplace(
+                    changed, criteria, previous=previous, run_id="two", invalid_listings=0
+                )
+        with self.assertRaisesRegex(ValueError, "unknown coverage"):
+            history.marketplace(cap, criteria, previous=previous, run_id="two")
+        self.assertEqual(len(history.list_reports()), 1)
+
+    def marketplace_job(self, *, malformed=False, **kwargs):
+        item = {
+            "itemId": "v1|110001|0",
+            "title": "Keyboard",
+            "itemWebUrl": "https://www.ebay.com/itm/110001",
+            "price": {"currency": "USD", "value": "20"},
+            "shippingOptions": [{"shippingCost": {"currency": "USD", "value": "0"}}],
+        }
+        listings = [item, {}] if malformed else [item]
+
+        def transport(request):
+            if "/oauth2/token" in request.full_url:
+                return 200, json.dumps({"access_token": "fixture", "expires_in": 7200}).encode()
+            return 200, json.dumps({"total": len(listings), "itemSummaries": listings}).encode()
+
+        with (
+            patch("weir.engines.ebay_connector._default_transport", transport),
+            patch.dict(
+                os.environ,
+                {
+                    "WEIR_EBAY_CLIENT_ID": "fixture-id",
+                    "WEIR_EBAY_CLIENT_SECRET": "fixture-secret",
+                    "WEIR_REPORT_DIR": str(self.root / "reports"),
+                },
+                clear=True,
+            ),
+        ):
+            return dispatch(
+                {
+                    "owner": "operator-one",
+                    "permitted_jobs": ["marketplace"],
+                    "action": "marketplace",
+                    "args": {"query": "keyboard", **kwargs},
+                }
+            )
+
+    def test_page_limit_matters_even_when_both_searches_end_on_page_one(self):
+        first = self.marketplace_job(pages=1)
+        with self.assertRaisesRegex(ValueError, "page"):
+            self.marketplace_job(pages=2, previous=first["report_id"])
+
+    def test_partial_search_warns_after_reopen_and_cannot_claim_changes(self):
+        complete = self.marketplace_job()
+        self.assertEqual(complete["invalid_listings"], 0)
+        self.assertEqual(complete["warnings"], [])
+        self.assertEqual(complete["requested_pages"], 1)
+        partial = self.marketplace_job(malformed=True)
+        self.assertEqual(partial["counts"]["match"], 1)
+        self.assertFalse(partial["pagination"]["truncated"])
+        reopened = self.history().open(partial["report_id"])
+        self.assertEqual(reopened["invalid_listings"], 1)
+        self.assertIn("1 malformed listing", reopened["warnings"][0])
+        self.assertIn(reopened["warnings"][0], render_report(reopened))
+        for older, malformed in ((complete, True), (partial, False)):
+            with (
+                self.subTest(malformed=malformed),
+                self.assertRaisesRegex(ValueError, "incomplete"),
+            ):
+                self.marketplace_job(malformed=malformed, previous=older["report_id"])
+        self.assertEqual(len(self.history().list_reports()), 2)
+
     def test_conditions_unknown_shipping_rerun_and_offline_reopen(self):
         cap = self.search_capture(
             [("10001", "19.99", "5.00"), ("10002", "20.00", None), ("10003", "30.00", "0.00")]
@@ -248,19 +361,23 @@ class OperatorReportTests(unittest.TestCase):
             cap,
             MarketplaceCriteria("keyboard", max_delivered="25", country="US", condition="Used"),
             run_id="run-1",
+            invalid_listings=0,
         )
         rows = {r["item_id"]: r for r in first["rows"]}
         self.assertEqual(rows["10001"]["delivered_price"], "24.99")
         self.assertEqual(rows["10001"]["verdict"], "match")
         self.assertEqual(rows["10002"]["verdict"], "unknown")
         self.assertEqual(rows["10003"]["verdict"], "excluded")
+        new_capture = self.search_capture([("10002", "20.00", None), ("10003", "23.00", "0.00")])
         second = self.history().marketplace(
-            cap,
-            MarketplaceCriteria("keyboard", max_delivered="35"),
+            new_capture,
+            MarketplaceCriteria("keyboard", max_delivered="25.00", country="US", condition="used"),
             previous=first["report_id"],
             run_id="run-1",
+            invalid_listings=0,
         )
         self.assertEqual(second["changes"]["entered"], ["10003"])
+        self.assertEqual(second["changes"]["left"], ["10001"])
         self.assertEqual(self.history().open(first["report_id"]), first)
         self.assertEqual(len(self.history().list_reports()), 2)
         self.assertEqual(self.history("another-operator").list_reports(), [])
