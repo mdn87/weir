@@ -2,7 +2,7 @@
 
 **Web Evidence, Interaction & Retrieval**
 
-WEIR is the web capability plane for the Lugos ecosystem (current package release `0.9.0` in `pyproject.toml`, shipping 7 CLI entrypoints and Linux `systemd` units under `config/lugos-host/`). It provides one typed boundary for public web acquisition, authenticated browser observation, browser interaction, evidence capture, engine routing, and escalation to visual fallbacks.
+WEIR is the web capability plane for the Lugos ecosystem (current package release `0.9.1` in `pyproject.toml`, shipping 7 CLI entrypoints and Linux `systemd` units under `config/lugos-host/`). It provides one typed boundary for public web acquisition, authenticated browser observation, browser interaction, evidence capture, engine routing, and escalation to visual fallbacks.
 
 In Mission Control, open **Lugos → Web reports**. Choose **Dias project work**
 to see what you can start on the WEIR board and which chips need a prerequisite.
@@ -13,8 +13,10 @@ to read the Review column of your signed-in Mission Control workspace and retain
 [Operator release](docs/operator-release.md)
 
 For marketplace comparisons, use the same query, delivered-price limit, currency,
-country, condition and page limit. The number of pages actually retrieved and
-whether more pages were available must also match. Listing totals can change.
+country, condition and page limit. Both searches must retrieve all pages and
+the same number of pages. Listing totals can change. If either search stops
+early, a listing may have moved to an unseen page. Narrow the search or raise
+the page limit and run both searches again.
 If eBay returns malformed listings, the report keeps the usable rows and warns
 how many it skipped. A missing shipping price still produces an unknown total.
 Incomplete reports and older reports without coverage details can be reopened
@@ -230,9 +232,9 @@ The implemented Batch 1A caller, cache, persistence, and telemetry invariants ar
 `docs/context-bound-acquisition.md`.
 The 7P evidence contract, fail-closed gates, and host rollout boundary are in
 `docs/production-admission.md`. Schema-v2 process lifetime binding (introduced in 0.4.0,
-retained through current `0.9.0`), live Windows inspection, and an explicit deny-only installer
+retained through current `0.9.1`), live Windows inspection, and an explicit deny-only installer
 are described in [`docs/windows-deployment.md`](docs/windows-deployment.md). Its no-capability
-AppContainer worker cannot read caller credentials or modify the supervisor. Current `0.9.0`
+AppContainer worker cannot read caller credentials or modify the supervisor. Current `0.9.1`
 ships seven CLI entrypoints (`weir`, `weir-operator-rpc`, `weir-saved-task-rpc`,
 `weir-dias-snapshot`, `weir-canary`, `weir-field-host`, `weir-field-browser-driver`) and
 Linux `systemd` unit templates under `config/lugos-host/`.

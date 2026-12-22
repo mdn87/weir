@@ -22,7 +22,7 @@ def add_report_parser(sub):
     market.add_argument("--country", type=str.upper, help="two-letter item location")
     market.add_argument("--pages", type=int, default=1)
     market.add_argument(
-        "--previous", help="an earlier report with the same filters and page coverage"
+        "--previous", help="compare complete results with the same filters and page limit"
     )
     dias = jobs.add_parser(
         "dias", help="read a live Dias project and identify the next actionable chips"
