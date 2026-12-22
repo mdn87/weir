@@ -1,6 +1,7 @@
 """Release checks for operator reports across independent invocations."""
 
 import hashlib
+import io
 import json
 import os
 import unittest
@@ -14,6 +15,7 @@ from weir.dias_reports import DiasDisplay, dias_report, publish_snapshot
 from weir.engines.ebay_connector import normalize_summary
 from weir.models import DataClass, ReaderResult, RequestMode, WebCapture, WebRequest
 from weir.operator_rpc import dispatch
+from weir.operator_rpc import main as rpc_main
 from weir.report_cli import render_report
 from weir.reports import MarketplaceCriteria, ReportHistory
 
@@ -66,7 +68,7 @@ class OperatorReportTests(unittest.TestCase):
                 "listings": rows,
                 "pagination": {
                     "pages_fetched": pages_fetched,
-                    "total_reported": len(rows),
+                    "total_reported": len(rows) + (1 if truncated else 0),
                     "truncated": truncated,
                 },
             },
@@ -205,7 +207,7 @@ class OperatorReportTests(unittest.TestCase):
         (history.legacy_directory / (old_id + ".json")).write_bytes(data)
         self.assertEqual(history.open(old_id), {**legacy, "report_id": old_id})
         self.assertIn("Keyboard", render_report(history.open(old_id)))
-        with self.assertRaisesRegex(ValueError, "page"):
+        with self.assertRaisesRegex(ValueError, "predates coverage details.*new baseline"):
             history.marketplace(
                 cap,
                 MarketplaceCriteria("keyboard"),
@@ -292,7 +294,30 @@ class OperatorReportTests(unittest.TestCase):
             history.marketplace(cap, criteria, previous=previous, run_id="two")
         self.assertEqual(len(history.list_reports()), 1)
 
-    def marketplace_job(self, *, malformed=False, **kwargs):
+    def test_truncated_pages_cannot_establish_entries_or_exits(self):
+        history = self.history()
+        criteria = MarketplaceCriteria("keyboard")
+        a, b, c = [(item, "20", "0") for item in ("10001", "10002", "10003")]
+        for before, after in ((True, True), (True, False), (False, True)):
+            with self.subTest(before=before, after=after):
+                first = history.marketplace(
+                    self.search_capture([a, b], truncated=before),
+                    criteria,
+                    run_id=f"first-{before}-{after}",
+                    invalid_listings=0,
+                )
+                self.assertNotIn("changes", history.open(first["report_id"]))
+                with self.assertRaisesRegex(ValueError, "more pages"):
+                    history.marketplace(
+                        self.search_capture([b, c], truncated=after),
+                        criteria,
+                        previous=first["report_id"],
+                        run_id="second",
+                        invalid_listings=0,
+                    )
+        self.assertEqual(len(history.list_reports()), 3)
+
+    def marketplace_job(self, *, malformed=False, via_rpc=False, **kwargs):
         item = {
             "itemId": "v1|110001|0",
             "title": "Keyboard",
@@ -319,14 +344,29 @@ class OperatorReportTests(unittest.TestCase):
                 clear=True,
             ),
         ):
-            return dispatch(
-                {
-                    "owner": "operator-one",
-                    "permitted_jobs": ["marketplace"],
-                    "action": "marketplace",
-                    "args": {"query": "keyboard", **kwargs},
-                }
-            )
+            body = {
+                "owner": "operator-one",
+                "permitted_jobs": ["marketplace"],
+                "action": "marketplace",
+                "args": {"query": "keyboard", **kwargs},
+            }
+            if not via_rpc:
+                return dispatch(body)
+            with patch("weir.operator_rpc.sys") as streams:
+                streams.stdin.buffer = io.BytesIO(json.dumps(body).encode())
+                streams.stdout.buffer = io.BytesIO()
+                rpc_main()
+                return json.loads(streams.stdout.buffer.getvalue())
+
+    def test_rpc_explains_comparison_refusals_and_keeps_other_errors_private(self):
+        first = self.marketplace_job(max_delivered="25")
+        refused = self.marketplace_job(
+            via_rpc=True, max_delivered="35", previous=first["report_id"]
+        )
+        self.assertEqual(refused["code"], "invalid_request")
+        self.assertIn("same search criteria", refused["error"])
+        invalid = self.marketplace_job(via_rpc=True, max_delivered="invalid")
+        self.assertEqual(invalid["error"], "The request or source projection is invalid.")
 
     def test_page_limit_matters_even_when_both_searches_end_on_page_one(self):
         first = self.marketplace_job(pages=1)

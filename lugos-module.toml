@@ -1,7 +1,7 @@
 # lugos-module.toml — weir submodule self-report (Contract 1)
 [identity]
 name = "weir"
-version = "0.9.0"
+version = "0.9.1"
 owner = "mdn87"
 schema_version = "1.0.0"
 

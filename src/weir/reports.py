@@ -19,6 +19,10 @@ _AMOUNT = re.compile(r"(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,6})?")
 _REPORT_ID = re.compile(r"report-[0-9a-f]{64}")
 
 
+class MarketplaceComparisonError(ValueError):
+    """Only fixed, operator-facing guidance may cross the report RPC boundary."""
+
+
 @dataclass(frozen=True)
 class MarketplaceCriteria:
     query: str
@@ -320,15 +324,29 @@ class ReportHistory:
                 or MarketplaceCriteria(**baseline["criteria"]).comparison_key()
                 != criteria.comparison_key()
             ):
-                raise ValueError("Use a previous marketplace report with the same search criteria.")
+                raise MarketplaceComparisonError(
+                    "Use a previous marketplace report with the same search criteria."
+                )
+            if "requested_pages" not in baseline or "invalid_listings" not in baseline:
+                raise MarketplaceComparisonError(
+                    "The earlier report predates coverage details. "
+                    "Run the search without a comparison to create a new baseline."
+                )
+            if baseline["pagination"]["truncated"] or data["pagination"]["truncated"]:
+                raise MarketplaceComparisonError(
+                    "At least one search had more pages. Narrow the search or retrieve "
+                    "all pages for both reports before comparing."
+                )
             # The reported total can change as listings enter and leave the same search.
-            if baseline.get("requested_pages") != requested_pages or any(
-                baseline["pagination"][key] != data["pagination"][key]
-                for key in ("pages_fetched", "truncated")
+            if (
+                baseline["requested_pages"] != requested_pages
+                or baseline["pagination"]["pages_fetched"] != data["pagination"]["pages_fetched"]
             ):
-                raise ValueError("Use the same page limit and coverage for both reports.")
-            if baseline.get("invalid_listings") != 0 or invalid_listings != 0:
-                raise ValueError(
+                raise MarketplaceComparisonError(
+                    "Use the same page limit and coverage for both reports."
+                )
+            if baseline["invalid_listings"] != 0 or invalid_listings != 0:
+                raise MarketplaceComparisonError(
                     "Cannot compare incomplete reports or reports with unknown coverage."
                 )
             before = {r["item_id"] for r in baseline["rows"] if r["verdict"] == "match"}

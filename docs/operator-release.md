@@ -28,7 +28,9 @@ contains task IDs, titles, observation time and source evidence. [Signed-in rele
 
 Choose **Marketplace comparison** and enter the item. Enter a maximum price including shipping, currency, item country or condition as needed. A listing qualifies when its recorded fields meet the criteria. Missing shipping or location remains visible. The displayed total combines item price and known shipping before tax. A search returning zero rows can still create a report. A source failure returns an error.
 
-Run the same search with a different budget and select the earlier report under **Compare with**. The comparison shows the listings that entered and left. The live market can change between searches. **Saved reports** preserves the original listings, prices and source capture. Opening a report verifies the saved manifest and evidence hashes before displaying it.
+To see which matches entered or left, repeat the search with the same filters, budget and page limit. Select the earlier report under **Compare with**. Both reports must cover all results, with the same number of pages and no skipped listings. A listing missing from the first page may simply have moved to a later page.
+
+If you change the budget or the earlier report predates coverage details, leave **Compare with** empty and run a new baseline. If more pages are available, narrow the search or increase the page limit for both runs. **Saved reports** preserves the original listings, prices and source capture. Opening a report verifies the saved manifest and evidence hashes before displaying it.
 
 ## Command line and campaigns
 

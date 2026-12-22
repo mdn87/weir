@@ -12,6 +12,7 @@ from weir.broker import AcquisitionFailed
 from weir.contract import ContractViolation
 from weir.engines.base import WeirEngineError
 from weir.operator_jobs import personal_root, run_job
+from weir.reports import MarketplaceComparisonError
 
 
 @contextmanager
@@ -108,6 +109,8 @@ def main() -> int:
             "code": "source_unavailable",
             "error": "The report source is unavailable.",
         }
+    except MarketplaceComparisonError as exc:
+        response = {"ok": False, "code": "invalid_request", "error": str(exc)}
     except (ValueError, KeyError, TypeError):
         response = {
             "ok": False,
