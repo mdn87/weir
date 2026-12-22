@@ -88,6 +88,7 @@ class _CaptureAcquisitionResult:
     cache: CacheInfo | None = None
     persistence: PersistenceInfo | None = None
     warnings: tuple[str, ...] = ()
+    invalid_listings: int | None = None
 
     def to_envelope(self) -> dict[str, Any]:
         value: dict[str, Any] = {
@@ -153,6 +154,11 @@ class AcquisitionResult:
     @property
     def warnings(self) -> tuple[str, ...]:
         return self._capture_result.warnings
+
+    @property
+    def invalid_listings(self) -> int | None:
+        """Dropped marketplace rows, if measured on this acquisition."""
+        return self._capture_result.invalid_listings
 
     def to_envelope(self) -> dict[str, Any]:
         value = self._capture_result.to_envelope()
@@ -672,6 +678,10 @@ class AcquisitionBroker:
             cache=cache_info,
             persistence=persistence,
             warnings=tuple(warnings),
+            # Keep raw engine diagnostics out of the capture and public envelope.
+            invalid_listings=(
+                result.diagnostics.get("invalid_listings") if engine_id == "ebay" else None
+            ),
         )
 
     def _bind_result(

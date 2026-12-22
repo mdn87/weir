@@ -12,6 +12,14 @@ sources. **Compare with** shows what changed on a later run. Choose **Tasks in r
 to read the Review column of your signed-in Mission Control workspace and retain its source.
 [Operator release](docs/operator-release.md)
 
+For marketplace comparisons, use the same query, delivered-price limit, currency,
+country, condition and page limit. The number of pages actually retrieved and
+whether more pages were available must also match. Listing totals can change.
+If eBay returns malformed listings, the report keeps the usable rows and warns
+how many it skipped. A missing shipping price still produces an unknown total.
+Incomplete reports and older reports without coverage details can be reopened
+but cannot establish which matches entered or left. Run a fresh baseline first.
+
 In the private Mission Control rehearsal, **Lugos → Private task rehearsal** lets
 you review a title, approve it with a passkey, reopen the verified result, and
 request an undo. The rehearsal uses a disposable task. Live website changes are

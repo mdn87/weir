@@ -130,5 +130,10 @@ def run_job(
         acquisition
     )
     return history.marketplace(
-        result.capture, criteria, previous=args.get("previous"), run_id=context.run_id
+        result.capture,
+        criteria,
+        previous=args.get("previous"),
+        run_id=context.run_id,
+        requested_pages=pages,
+        invalid_listings=result.invalid_listings,
     )
